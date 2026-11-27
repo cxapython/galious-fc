@@ -317,7 +317,7 @@ int run(int argc, char* argv[]) {
     const bool proving_display = one || option == "--proof-retina";
     uint32_t flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
     if (!one) flags |= SDL_WINDOW_ALLOW_HIGHDPI;
-    Handle<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow("Galious FC - Forest Labyrinth",
+    Handle<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow("Galious FC - Five Worlds",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, one ? 321 : 641, one ? 285 : 481, flags),SDL_DestroyWindow);
     if (!window) return report_error("SDL_CreateWindow");
     SDL_SetWindowMinimumSize(window.get(),width,height);
@@ -333,9 +333,10 @@ int run(int argc, char* argv[]) {
     Canvas canvas;
     Sound sound;
     const auto* home=SDL_getenv("HOME");
-    const auto path=home&&*home?std::filesystem::path(home)/"Library/Application Support/local.galiousfc.macos/checkpoint.g2":
+    const auto path=home&&*home?std::filesystem::path(home)/"Library/Application Support/local.galiousfc.macos/checkpoint.g3":
         std::filesystem::path{};
     auto stored=path.empty()?std::optional<Checkpoint>{}:read_checkpoint(path);
+    if(!stored&&!path.empty()) stored=read_checkpoint(path.parent_path()/"checkpoint.g2");
     auto save=[&] {
         const auto data=checkpoint(s);
         if(path.empty()||!write_checkpoint(path,data)) {announce(s,"SAVE FAILED");return;}
@@ -367,9 +368,9 @@ int run(int argc, char* argv[]) {
                     else error="INVALID PASSWORD";
                 } else if(key_event(event,SDL_SCANCODE_BACKSPACE)&&!code.empty()) code.pop_back();
                 else if(key_event(event,SDL_SCANCODE_V)&&(event.key.keysym.mod&(KMOD_GUI|KMOD_CTRL))) {
-                    if(char* clip=SDL_GetClipboardText()) {code.assign(clip,std::min<size_t>(std::char_traits<char>::length(clip),13));SDL_free(clip);}
+                    if(char* clip=SDL_GetClipboardText()) {code.assign(clip,std::min<size_t>(std::char_traits<char>::length(clip),password_size));SDL_free(clip);}
                 } else if(event.type==SDL_TEXTINPUT) {
-                    for(char ch:std::string_view(event.text.text)) if(code.size()<13&&
+                    for(char ch:std::string_view(event.text.text)) if(code.size()<password_size&&
                         ((ch>='0'&&ch<='9')||(ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||ch=='-'))
                         code+=ch>='a'&&ch<='z'?char(ch-'a'+'A'):ch;
                 }
@@ -378,9 +379,9 @@ int run(int argc, char* argv[]) {
             if(key_event(event,SDL_SCANCODE_F9)&&(s.mode==Mode::Title||(s.mode==Mode::Dead&&!s.timer))) {
                 editing=true;code.clear();error={};input.clear();SDL_StartTextInput();continue;
             }
-            if(key_event(event,SDL_SCANCODE_F5)&&s.mode==Mode::Castle) save();
-            if(key_event(event,SDL_SCANCODE_F6)&&(s.mode==Mode::Castle||stored)) {
-                const auto value=password(s.mode==Mode::Castle?checkpoint(s):*stored);
+            if(key_event(event,SDL_SCANCODE_F5)&&(s.mode==Mode::Castle||s.mode==Mode::Ending)) save();
+            if(key_event(event,SDL_SCANCODE_F6)&&(s.mode==Mode::Castle||s.mode==Mode::Ending||stored)) {
+                const auto value=password(s.mode==Mode::Castle||s.mode==Mode::Ending?checkpoint(s):*stored);
                 announce(s,!value.empty()&&SDL_SetClipboardText(value.c_str())==0?"PASSWORD COPIED":"COPY FAILED");
             }
             input.event(event);

@@ -1,6 +1,6 @@
-# Galious FC · macOS M2
+# Galious FC · macOS M3
 
-FC 版《大魔司教ガリウス》的 macOS arm64 原生重制。M2 可从城堡进入第一世界、击倒骨龙、拾钥匙回城。地形、人物、美术及音效均为原创占位；运行和测试不需要 ROM 或模拟器。
+FC 版《大魔司教ガリウス》的 macOS arm64 原生重制。M3 可从新档走完五世界、击倒五个 Boss 并救出 Pampers。房间拓扑依 FC 关键节点独立编排，美术和音效为原创；运行和测试不需要 ROM 或模拟器。
 
 ## 构建与启动
 
@@ -32,13 +32,15 @@ make -C build-brew -j "$(sysctl -n hw.logicalcpu)"
 | 跳跃／确认 | Z 或空格 | A |
 | 挥剑／取消菜单 | X | B 或 X |
 | 上下门／购买／标题读档 | ↑/↓ 或 W/S | 十字键上／下 |
-| 普通箭（拾取后） | C | 右肩键 |
+| 副武器（拾取后）；换人菜单循环工具 | C | 右肩键 |
 | 保存／复制密码／输入密码 | F5／F6／F9 | Athena 上键保存 |
 | 无边框全屏／退出 | F11／Esc | — |
 
-开局在 E-5；落到 F-5 下层取钥匙，再经 F-6、F-7 到 W1。详见[走法、存档和 W1 实现边界](docs/m2-implementation.md)。
+开局在 E-5；落到 F-5 下层取钥匙，再经 F-6、F-7 到 W1。详见[五世界走法、召唤、道具与 G3 存档](docs/m3-implementation.md)。
 
 ## 验收与规格
+
+- [M3 `[f1]` 采样与证据边界](docs/m3-sampling.md) · [五战、结局及像素验收](docs/m3-evidence/README.md)
 
 - [M2 补采样](docs/m2-sampling.md) · [回放与像素证据](docs/m2-evidence/README.md) · [样本房间只读探针](docs/m2-import-probe.md) · [进度](PROGRESS.md)
 - [M1 FC `[f1]` 采样](docs/m1-sampling.md) · [M1 窗口／像素／回放证据](docs/m1-evidence/README.md)

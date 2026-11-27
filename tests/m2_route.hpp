@@ -81,6 +81,7 @@ inline std::vector<uint8_t> first_world_inputs() {
     run(1,Attack);
     run(1,0);
     run(1,Attack);
+    run(192,0); // M3 seal countdown before the first combat update.
     run(38,Right);
     tap(8,9,0);
     run(1,Attack);

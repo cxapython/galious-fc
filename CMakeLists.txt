@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Target macOS architectures")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS version")
-project(GaliousFC VERSION 0.2.0 LANGUAGES C CXX)
+project(GaliousFC VERSION 0.3.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR NOT CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
     message(FATAL_ERROR "GaliousFC currently targets arm64 macOS only")
@@ -50,7 +50,7 @@ set_target_properties(GaliousFC PROPERTIES
     MACOSX_BUNDLE_BUNDLE_NAME "Galious FC"
     MACOSX_BUNDLE_GUI_IDENTIFIER "local.galiousfc.macos"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-    MACOSX_BUNDLE_BUNDLE_VERSION "3"
+    MACOSX_BUNDLE_BUNDLE_VERSION "4"
 )
 target_link_libraries(GaliousFC PRIVATE galious_core ${galious_sdl2_target})
 
@@ -66,6 +66,9 @@ if(BUILD_TESTING)
     add_executable(galious_replay_test tests/replay.cpp src/art.cpp)
     target_link_libraries(galious_replay_test PRIVATE galious_core)
     add_test(NAME deterministic_replay COMMAND galious_replay_test)
+    add_executable(galious_campaign_test tests/campaign.cpp src/art.cpp)
+    target_link_libraries(galious_campaign_test PRIVATE galious_core)
+    add_test(NAME complete_campaign_replay COMMAND galious_campaign_test)
     add_test(NAME sdl_input COMMAND GaliousFC --verify-input)
     set_tests_properties(sdl_input PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
     find_package(Python3 3.9 QUIET COMPONENTS Interpreter)

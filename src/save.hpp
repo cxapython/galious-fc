@@ -6,12 +6,18 @@
 #include <string>
 
 namespace galious {
+constexpr size_t password_size=32;
 struct Checkpoint {
-    uint32_t items=0;
+    Inventory items=0;
     int coins=0, arrows=0;
     Hero hero=Hero::Popolon;
     Room room=Room::E5;
-    auto fields() const {return std::tie(items,coins,arrows,hero,room);}
+    uint8_t visited=0;
+    Weapon weapon=Weapon::Arrow;
+    int experience=0;
+    bool puppet_bridge=false,ending=false;
+    std::array<int,2> hp{{max_hp,max_hp}};
+    auto fields() const {return std::tie(items,coins,arrows,hero,room,visited,weapon,experience,puppet_bridge,ending,hp);}
 };
 Checkpoint checkpoint(const State& s);
 void resume(State& s,const Checkpoint& data);

@@ -121,8 +121,19 @@ void forest_backdrop(Canvas& c,const State& s) {
 }
 
 void level(Canvas& c,const State& s) {
-    const bool forest=in_forest(s.room);
-    if(forest) forest_backdrop(c,s); else backdrop(c,s);
+    const auto world=region(s.room);
+    const bool forest=world==1;
+    if(forest) forest_backdrop(c,s); else if(world==0) backdrop(c,s);
+    else {
+        constexpr Color tones[]{0,0,rgb(0x4c2526),rgb(0x3b2935),rgb(0x173e57),rgb(0x254842),rgb(0x312832)};
+        c.fill(tones[world]);
+        for(int y=35;y<226;y+=16)for(int x=0;x<width;x+=26) {
+            const int offset=(y/16%2)*13;
+            fill(c,{x-offset,y,23,2},shadow);
+            fill(c,{x-offset,y+2,2,12},shadow);
+            if((x+y+s.age/40)%3==0) fill(c,{x+5-offset,y+5,3,3},world==2?amber:muted);
+        }
+    }
     const int off=s.camera;
     const auto& space=room_spec(shared_castle(s.room)?Room::E5:s.room);
     auto wall=[&](Rect r,bool split=false){
@@ -138,7 +149,8 @@ void level(Canvas& c,const State& s) {
     };
     for(auto r:space.blocks) wall(r);
     if(s.block_hp) wall(space.breakable,true);
-    if(s.bridge) wall({107,207,42,9},true);
+    if(s.bridge||(space.feature==Feature::Water&&s.has(Oar))) wall({107,207,42,9},true);
+    if(space.feature==Feature::Bridge&&s.puppet_bridge) wall({118,212,103,8},true);
     for(auto r:space.hazards)
         for(int x=r.x;x<r.x+r.w;x+=4)
             for(int y=0;y<r.h;++y) fill(c,{x+1-off-y/2,r.y+y,1+y,1},y<2?gold:amber);
@@ -153,18 +165,22 @@ void level(Canvas& c,const State& s) {
         fill(c,{x-6,y-5,12,2},trim);
         const std::string_view key=e.button==Up?"UP":e.button==Down?"DN":e.button==Left?"<":">";
         text(c,x-(key.size()==1?2:5),y-19,key,trim);
+        if(e.lock==Lock::Harp&&s.has(Harp))for(int rung=4;rung<=22;rung+=4)fill(c,{x-7,y-rung,14,1},gold);
         if(std::abs(e.x-player_x)<24&&std::abs(e.y-s.y/unit)<26) {
-            text(c,std::clamp(x-8,2,232),y-37,room_spec(e.to).label,trim);
+            const int destination=region(e.to);
+            constexpr std::string_view names[]{"CASTLE","W1 FOREST","W2 VOLCANO","W3 GRAVE","W4 ICE","W5 RUINS","RESCUE"};
+            const auto label=world!=destination?names[destination]:room_spec(e.to).label;
+            text(c,std::clamp(x-static_cast<int>(label.size())*3,2,width-static_cast<int>(label.size())*6),y-37,label,trim);
         }
     }
-    for(const auto& i:space.loot) if(!s.has(i.item)&&(i.item!=BossKey||s.boss_hp==-1)) {
+    for(const auto& i:space.loot) if(!s.has(i.item)&&(!is_reward(i.item)||s.boss_hp==-1)) {
         const int x=i.x-off,y=i.y;
         fill(c,{x-7,y-9,14,9},amber);
         fill(c,{x-5,y-12,10,4},gold);
         fill(c,{x-7,y-7,14,2},gold);
         fill(c,{x-2,y-9,4,5},pearl);
         if(i.price&&std::abs(i.x-player_x)<21) {
-            const int price=i.item==Necklace&&s.hero==Hero::Popolon?270:i.price;
+            const int price=loot_price(s,i);
             text(c,x-21,y-34,"UP "+std::to_string(price),gold);
         }
     }
@@ -172,10 +188,11 @@ void level(Canvas& c,const State& s) {
         const int x=space.marker_x-off;
         fill(c,{x-8,199,16,8},edge);fill(c,{x-5,190,10,10},sea);
         fill(c,{x-2,193,4,4},ink);
-        if(std::abs(player_x-space.marker_x)<24&&!s.arena_lock()&&!(s.has(BossKey)&&s.room==Room::W1E3))
+        if(std::abs(player_x-space.marker_x)<24&&!s.arena_lock()&&!(boss_at(s.room)&&s.has(keys[boss_at(s.room)])))
             center(c,94,space.inscription,pearl);
     }
-    const auto enemy_color=rgb(0x9b5c75);
+    constexpr Color enemy_colors[]{rgb(0x9b5c75),rgb(0x9b5c75),rgb(0xff7042),rgb(0xbe93af),rgb(0xa0eaff),rgb(0xb6bc56),rgb(0xd7dbe0)};
+    const auto enemy_color=enemy_colors[world];
     for(size_t i=0;i<s.enemy_hp.size();++i) if(s.enemy_hp[i]) {
         const auto [x,y,w,h]=enemy_body(s,i);
         const auto flier=space.enemies[i].kind==EnemyKind::Bat;
@@ -184,7 +201,13 @@ void level(Canvas& c,const State& s) {
         fill(c,{x+4-off,y+5,2,2},ink);
         fill(c,{x+8-off,y+5,2,2},ink);
     }
-    if(s.arena_lock()) {
+    if(s.boss_intro) {
+        const int phase=s.boss_intro/8%3;
+        const Color flash=phase==0?gold:phase==1?violet:sea;
+        const Rect seal{76,82,104,64};
+        box(c,seal,flash);center(c,109,"THE SEAL AWAKENS",flash);
+    }
+    if(s.boss_hp>0&&boss_at(s.room)==1) {
         auto h=dragon_head(s);
         for(int x=191;x<=233;x+=10) {
             fill(c,{x,148-(x%3)*3,8,43},pearl);
@@ -197,17 +220,54 @@ void level(Canvas& c,const State& s) {
         fill(c,{h.x+6,h.y,h.w-7,15},s.boss_cooldown%2?gold:pearl);
         fill(c,{h.x,h.y+10,h.w-4,9},muted);
         fill(c,{h.x+7,h.y+5,8,5},ink);fill(c,{h.x+7,h.y+6,3,3},amber);
-        for(int i=0;i<s.boss_hp;++i) fill(c,{164+i*11,40,9,3},violet);
+    } else if(s.boss_hp>0&&boss_at(s.room)) {
+        const auto h=dragon_head(s);
+        const Color glint=s.boss_cooldown%2?pearl:enemy_color;
+        if(world==2) {
+            fill(c,{h.x+3,h.y,h.w-6,8},amber);
+            for(int i=0;i<5;++i)fill(c,{h.x+2+i*6,h.y+7,4,12+(i%2)*4},glint);
+            fill(c,{h.x+11,h.y+10,10,8},ink);
+        } else if(world==3) {
+            fill(c,{h.x,h.y+6,h.w,h.h-6},glint);
+            fill(c,{h.x+4,h.y,h.w-8,8},amber);
+            for(int i=1;i<=4;++i)fill(c,{h.x+i*5,h.y+9,2,3},ink);
+        } else if(world==4) {
+            for(int i=0;i<7;++i) {
+                const int x=210-i*20,y=80+i*11;
+                if(s.boss_age/10>=i) {fill(c,{x,y,24,12},edge);fill(c,{x+2,y+2,20,4},glint);}
+            }
+            fill(c,{h.x,h.y+3,h.w,h.h-3},glint);
+            fill(c,{h.x+6,h.y+9,6,3},amber);
+        } else {
+            fill(c,{h.x+3,h.y,h.w-6,h.h},violet);
+            fill(c,{h.x,h.y+9,h.w,14},glint);
+            fill(c,{h.x+9,h.y+13,6,8},amber);
+            const int orbit=s.boss_age%40;
+            for(int i=0;i<4;++i) {
+                const int xx=h.x+h.w/2+(i%2?1:-1)*(17+orbit/3);
+                const int yy=h.y+13+(i<2?1:-1)*(12+orbit/4);
+                fill(c,{xx-2,yy-2,5,5},amber);fill(c,{xx,yy-3,2,4},gold);
+            }
+        }
+    }
+    if(s.boss_hp>0)for(int i=0;i<s.boss_hp;++i)fill(c,{157+i*7,40,6,3},violet);
+    if(s.room==Room::RescueVault) {
+        fill(c,{194,194,26,12},amber);fill(c,{200,186,15,11},pearl);fill(c,{204,183,8,6},gold);
     }
     for(const auto& b:s.shots) if(b.ttl) {
         fill(c,{b.x/unit-off-4,b.y/unit,9,2},sea);
         fill(c,{b.x/unit-off+(b.vx>0?3:-5),b.y/unit-1,2,4},pearl);
     }
     for(const auto& b:s.bones) if(b.ttl) {
-        const int x=b.x/unit,y=b.y/unit,w=b.split?9:5;
-        fill(c,{x-w/2,y,w,2},pearl);
+        const int x=b.x/unit,y=b.y/unit,w=b.split>0?9:5;
+        fill(c,{x-w/2,y,w,2},b.split<0?sea:pearl);
         fill(c,{x-w/2,y-1,2,4},muted);
         fill(c,{x+w/2-1,y-1,2,4},muted);
+    }
+    if(space.feature==Feature::Dark&&!s.has(Candle)) {
+        fill(c,{0,31,width,std::max(0,s.y/unit-71)},ink);
+        fill(c,{0,31,std::max(0,player_x-32),195},ink);
+        fill(c,{std::min(width,player_x+32),31,width,195},ink);
     }
     if(!s.hurt||(s.hurt/4)%2==0)
         hero(c,player_x-off,s.y/unit,s.hero,s.face,s.grounded&&(s.previous&(Left|Right))?(player_x/5)%2:0,s.swing);
@@ -218,27 +278,30 @@ void level(Canvas& c,const State& s) {
     for(int i=0;i<max_hp;++i) {
         fill(c,{8+i*6,16,4,5},i<s.hp[0]?sea:rock);fill(c,{78+i*6,16,4,5},i<s.hp[1]?violet:rock);
     }
-    text(c,149,5,forest?"FOREST":"CASTLE",pearl);
+    constexpr std::string_view zones[]{"CASTLE","FOREST","VOLCANO","GRAVE","ICE","RUINS","RESCUE"};
+    text(c,149,5,zones[world],pearl);
     text(c,149,16,room_spec(s.room).label,gold);
     text(c,200,5,"C "+std::to_string(s.coins),gold);
     text(c,200,16,"R "+std::to_string(s.arrows),sea);
-    if(s.has(CastleKey)) fill(c,{174,18,3,3},gold);
-    if(s.has(BossKey)) fill(c,{180,18,3,3},violet);
+    for(int w=0;w<=5;++w)if(s.has(keys[w]))fill(c,{178+w*3,21,2,3},w?sea:gold);
     fill(c,{0,226,width,14},ink);
-    center(c,230,s.notice.empty()?"Z JUMP  X SWORD  C ARROW  ENTER HERO":s.notice,s.notice.empty()?muted:gold);
+    center(c,230,s.notice.empty()?"Z JUMP  X SWORD  C TOOL  ENTER HERO":s.notice,s.notice.empty()?muted:gold);
 }
 
 void map_panel(Canvas& c,const State& s) {
     box(c,{30,57,196,153},gold);
     center(c,68,in_forest(s.room)?"FOREST MAP":"CASTLE MAP",gold);
-    const bool forest=in_forest(s.room);
+    const int world=region(s.room);
+    box(c,{24,56,208,148},gold);
+    center(c,65,"WORLD CHART",gold);
     for(int i=0;i<static_cast<int>(Room::Count);++i) {
         auto r=static_cast<Room>(i);
-        if(in_forest(r)!=forest)continue;
+        if(region(r)!=world)continue;
         const auto label=room_spec(r).label;
-        const int x=(label[0]-'A')*17+54,y=(label[2]-'1')*15+83;
-        fill(c,{x,y,14,12},r==s.room?gold:rock);
-        if(r==Room::W1E3) fill(c,{x+4,y+3,6,6},violet);
+        const int row=(label[2]-'0')+(label.size()==4?9+label[3]-'0':0);
+        const int x=(label[0]-'A')*17+34,y=(row-1)*10+78;
+        fill(c,{x,y,14,8},r==s.room?gold:rock);
+        if(s.has(Lamp)&&boss_at(r)&&s.tick/16%2==0) fill(c,{x+4,y+1,6,6},violet);
     }
     center(c,196,"RELEASE UP TO CLOSE",muted);
 }
@@ -247,12 +310,27 @@ void map_panel(Canvas& c,const State& s) {
 
 void draw(Canvas& c, const State& s) {
     if (s.mode == Mode::Entering || s.mode == Mode::Travel) { c.fill(rgb(0)); return; }
+    if(s.mode==Mode::Ending) {
+        backdrop(c,s);box(c,{16,51,224,148},gold);
+        center(c,70,s.timer<180?"PAMPERS IS SAFE":"THE FIVE SEALS ARE BROKEN",pearl);
+        if(s.timer<180) {
+            hero(c,91,140,Hero::Popolon,1,0,0);hero(c,162,140,Hero::Aphrodite,-1,0,0);
+            fill(c,{117,126,22,14},amber);fill(c,{122,120,12,10},pearl);
+            center(c,160,"THE FAMILY IS TOGETHER",sea);
+        } else {
+            center(c,105,"THE CASTLE LIGHTS RETURN",sea);
+            center(c,128,"POPOLON AND APHRODITE",pearl);
+            center(c,145,"KEEP WATCH OVER THE KINGDOM",pearl);
+            center(c,178,s.timer<480?"THE END":"THE END / ENTER TITLE",gold);
+        }
+        return;
+    }
     if (s.mode == Mode::Title) {
         backdrop(c, s);
         box(c, {20,43,216,150}, edge);
         center(c, 56, "CASTLE FIELD NOTES", gold);
         center(c, 79, "GALIOUS FC", pearl, 3);
-        center(c, 111, "MACOS / M2 FOREST", muted);
+        center(c, 111, "MACOS / THE FIVE WORLDS", muted);
         hero(c, 110, 151, Hero::Popolon, 1, 0, 0);
         hero(c, 145, 151, Hero::Aphrodite, -1, 0, 0);
         center(c, 171, "ENTER NEW / DOWN CONTINUE", sea);
@@ -262,22 +340,23 @@ void draw(Canvas& c, const State& s) {
     }
     level(c, s);
     if(s.mode==Mode::Dead) {box(c,{38,80,180,79},violet);center(c,99,"THE KNIGHT HAS FALLEN",violet);
-        center(c,121,"ENTER TITLE / DOWN CONTINUE",pearl);return;}
+        center(c,121,"ENTER TITLE / DOWN CONTINUE",pearl);
+        center(c,137,"> OTHER HERO TO ATHENA",pearl);return;}
     if (s.mode == Mode::Castle) return;
     const int panel_w = s.mode == Mode::SelectOpening ? 180 * (menu_ticks-s.timer)/menu_ticks
                       : s.mode == Mode::SelectClosing ? 180 * s.timer/switch_ticks : 180;
     if (panel_w > 0) box(c, {(width-panel_w)/2,132,panel_w,73}, gold);
     if (s.mode != Mode::Select) return;
-    if((s.previous&Up)&&s.has(in_forest(s.room)?ForestMap:CastleMap)) {map_panel(c,s);return;}
+    if((s.previous&Up)&&region(s.room)<6&&s.has(maps[region(s.room)])) {map_panel(c,s);return;}
     center(c, 143, "SELECT HERO", gold);
     text(c, 50, 162, s.selected == Hero::Popolon ? "> POPOLON" : "  POPOLON", sea);
     text(c, 130, 162, s.selected == Hero::Aphrodite ? "> APHRODITE" : "  APHRODITE", violet);
     center(c,180,"Z CONFIRM / X CANCEL / UP MAP",muted);
-    if(s.has(Ring)&&in_forest(s.room)) center(c,192,"DOWN / ANGEL RING",sea);
+    center(c,192,"C TOOL / DN RING / UP+C WING",sea);
 }
 
 void draw_password(Canvas& c,std::string_view code,std::string_view error) {
-    box(c,{31,72,194,95},gold);center(c,85,"ENTER G2 PASSWORD",gold);
+    box(c,{31,72,194,95},gold);center(c,85,"ENTER G3 OR G2 PASSWORD",gold);
     center(c,106,code,pearl);center(c,129,"ENTER LOAD / ESC CANCEL",muted);
     if(!error.empty()) center(c,149,error,violet);
 }

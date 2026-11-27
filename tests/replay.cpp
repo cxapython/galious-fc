@@ -18,7 +18,7 @@ void ticks(State& s,int n,uint8_t mask=0) {for(int i=0;i<n;++i)step(s,mask);}
 State fresh() {State s; step(s,Start);ticks(s,28);return s;}
 void switch_to(State& s,Hero hero) {
     ticks(s,1);ticks(s,1,Start);ticks(s,menu_ticks);
-    if(hero==Hero::Aphrodite)ticks(s,1,Right);
+    ticks(s,1,hero==Hero::Aphrodite?Right:Left);
     ticks(s,1,Jump);ticks(s,switch_ticks);
     check(s.hero==hero&&s.mode==Mode::Castle,"hero switch");
 }
@@ -51,7 +51,7 @@ void graph() {
         for(auto e:room_spec(r).exits) if(in_forest(e.to)&&e.lock!=Lock::Mine) q.push(e.to);
     }
     int n=0;
-    for(size_t i=static_cast<size_t>(Room::W1D1);i<seen.size();++i) {
+    for(size_t i=static_cast<size_t>(Room::W1D1);i<=static_cast<size_t>(Room::W1G7);++i) {
         auto r=static_cast<Room>(i);
         check(seen[i]==(r!=Room::W1E7),"wrong reachable forest graph");
         n+=seen[i];
@@ -74,7 +74,7 @@ int main(int argc,char** argv) {
     check(s.x==oldx+2*unit&&s.face==-1,"air direction latch");
 
     s=local(Room::F7,200);step(s,Down);
-    check(s.mode==Mode::Castle&&s.notice=="GREAT KEY REQUIRED","W1 locked without castle key");
+    check(s.mode==Mode::Castle&&s.notice=="CASTLE GREAT KEY REQUIRED","W1 locked without castle key");
     s=local(Room::W1D4,148);s.items|=flag(MongolianSword);s.face=1;
     step(s,Attack);check(s.block_hp==1&&s.swing==attack_ticks,"first active tick hits");
     ticks(s,attack_ticks,Attack);check(s.block_hp==1,"one hit per target and no auto-repeat");
@@ -83,7 +83,7 @@ int main(int argc,char** argv) {
     step(s,0);check(s.bridge,"river bridge completes");
     ticks(s,83,Right);check(s.y==207*unit,"root bridge traversable");
     s=local(Room::W1D7,232);step(s,Right);
-    check(s.mode==Mode::Castle&&s.notice=="MINE REQUIRED / LATER WORLD","future item gate");
+    check(s.mode==Mode::Castle&&s.notice=="MINE REQUIRED","future item gate");
 
     s=local(Room::W1C6,119);s.enemy_hp.fill(0);s.coins=19;step(s,Up);
     check(!s.has(MongolianSword)&&s.coins==19,"shop cannot underpay");
@@ -156,7 +156,7 @@ int main(int argc,char** argv) {
     auto file=read_checkpoint(path);check(file&&file->fields()==data.fields(),"reload local checkpoint");
     std::filesystem::remove_all(dir);
     resume(s,*file);ticks(s,28);
-    check(s.room==Room::F7&&s.has(BossKey)&&s.hp[0]==max_hp&&s.coins==data.coins,"resume completion checkpoint");
+    check(s.room==Room::F7&&s.has(BossKey)&&s.hp==data.hp&&s.coins==data.coins,"resume completion checkpoint");
     graph();
     auto v=integer_viewport(321,285);check(v.scale==1&&v.x==32&&v.y==22,"1x odd viewport");
     v=integer_viewport(1282,962);check(v.scale==4&&v.x==129&&v.y==1,"Retina viewport");
