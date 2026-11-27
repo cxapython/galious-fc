@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 from inspect_rom import BANK_COUNT, BANK_SIZE, HEADER, read_pinned
+from decode_fc_map import Prg, world_map
 
 
 def inspect_values(path):
@@ -35,36 +36,17 @@ def inspect_values(path):
         handler = int.from_bytes(at(5, 0x8AE2 + 2 * (object_id - 1), 2), "little")
         bosses.append({"spawn": addr(6, spawn), "object_id": object_id, "hp_at": addr(6, hp),
                        "hp": at(6, hp)[0], "handler": addr(5, handler)})
-    # B6:$8E16–8E2D selects an object stream using world and zero-based
-    # row. B6:$8E5B and $8F00–8F1B read position, ID, and argument.
-    # Keep row pointer aliases: shared streams are not proof of a unique spawn.
     objects = []
     for world in range(6):
-        ptr = lambda a: int.from_bytes(at(6, a, 2), "little")
-        descriptor = int.from_bytes(at(7, 0xC2C7 + 2 * world, 2), "little")
-        cols, rows = at(6, ptr(descriptor), 2)
-        layer = ptr(0x8E30 + 2 * world)
-        rooms = {}
-        for y in range(rows):
-            start = ptr(layer + 2 * y)
-            for i in range(256):
-                address = start + 4 * i
-                x, = at(6, address)
-                if x == 255:
-                    break
-                _, height, raw_id, argument = at(6, address, 4)
-                obj = raw_id & 0x7F
-                room = f"{chr(ord('A') + x // 32)}-{y+1}"
-                if x // 32 >= cols:
-                    raise ValueError("object outside region width")
-                damage = int.from_bytes(at(7, 0xE902 + obj), "little", signed=True)
-                rooms.setdefault(room, []).append({"record": addr(6, address), "x": (x * 8) % 256,
-                    "y": height, "id": obj, "flagged": bool(raw_id & 128), "parameter": argument,
-                    "hp": at(6, 0x8F3A + obj)[0], "hp_at": addr(6, 0x8F3A + obj),
-                    "damage_operand": damage, "damage_at": addr(7, 0xE902 + obj)})
-            else:
-                raise ValueError("object stream missing terminator")
-        objects.append({"world": world, "row_table": addr(6, layer), "rooms": rooms})
+        decoded = world_map(Prg(image), world)
+        base = decoded["maps"][0]
+        rows = base["sectors"] + ([base["arena_row"]] if base["arena_row"] else [])
+        for entry in decoded["objects"]:
+            row, col = entry["row"], entry["column"]
+            entry["base_page"] = rows[row][col] if col < len(rows[row]) else 255
+            entry["page_x"] = entry["x"] % 256
+        objects.append({"world": world, "row_table": addr(6, decoded["object_row_table"]),
+                        "records": decoded["objects"]})
     defeat_seed = immediate(7, 0xD5E8)
     reward_compare = immediate(5, 0x8C6B, 0xC9)
     return {
@@ -72,7 +54,7 @@ def inspect_values(path):
         "boss_reward": {"seed_at": addr(7, 0xD5E8), "spawn_compare_at": addr(5, 0x8C6B),
                         "actor_updates": (defeat_seed - reward_compare) % 256},
         "collision_class_at": addr(7, 0xCD96),
-        "collision_class_bits": list(at(7, 0xCD96, 4)),
+        "collision_class_bits": list(at(7, 0xCD96, 16)),
         "world_objects": objects,
         "ascent_steps_B5_80F6": list(at(5, 0x80F6, 2)),
         "ascent_px_B5_8448": -immediate(5, 0x8448),
