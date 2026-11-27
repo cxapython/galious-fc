@@ -60,6 +60,12 @@ void rules() {
     for(auto b:{Left,Up,Right,Down,Right,Up})tap(w2,b);
     check(w2.boss_intro==192&&w2.arena_lock(),"W2 direction-only sequence");
     ticks(w2,191);check(!w2.boss_hp,"arena reveal too early");step(w2,0);check(w2.boss_hp==140,"arena reveal missing");
+    auto reward=at(Room::W1E3,100);
+    reward.boss_hp=-1;reward.boss_reward=boss_reward_ticks;
+    ticks(reward,boss_reward_ticks-1);
+    check(reward.arena_lock()&&!reward.boss_key_visible(),"boss key appeared early");
+    ticks(reward,1);
+    check(!reward.arena_lock()&&reward.boss_key_visible(),"boss key missing at countdown expiry");
     auto cross=at(Room::W5F1,120);cross.y=201*unit;cross.boss_age=12;cross.boss_hp=128;cross.items=flag(Arrow);cross.arrows=2;
     tap(cross,Shoot);ticks(cross,11);check(cross.boss_hp==128&&cross.arrows==1,"ordinary arrow cannot hit Galious without Cross");
     cross.items|=flag(Cross);tap(cross,Shoot);ticks(cross,11);check(cross.boss_hp==127,"Cross enables ordinary arrow against Galious");
@@ -135,7 +141,7 @@ int main(int argc,char** argv) {
         }
     }
     std::filesystem::remove_all(dir);
-    check(input.size()==57334,"fixed input length changed");
+    check(input.size()==57211,"fixed input length changed");
     check(a.s.mode==Mode::Ending&&a.s.ending&&a.s.timer==480&&a.s.visited==0x3e,"five worlds did not reach completed epilogue");
     check(a.s.has(Wear)&&a.s.has(Onion)&&a.s.has(Candle)&&a.s.has(Oar)&&a.s.has(Puppet)&&a.s.puppet_bridge&&
           a.s.has(Harp)&&a.s.has(Bible)&&a.s.has(Cross),"required detours/pickups missing");

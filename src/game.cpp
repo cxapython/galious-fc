@@ -26,7 +26,7 @@ void setup_locals(State& s) {
     s.enemy_hp.fill(0); s.enemy_cooldown.fill(0);
     const auto& es=space(s).enemies;
     for(size_t i=0;i<es.size();++i) s.enemy_hp[i]=es[i].hp;
-    s.chant=0; s.boss_age=0; s.boss_hp=0;s.boss_intro=0; s.boss_cooldown=0;
+    s.chant=0; s.boss_age=0; s.boss_hp=0;s.boss_intro=0; s.boss_cooldown=0;s.boss_reward=0;
     s.chanting=false; s.bridge=false; s.shots={}; s.bones={};
 }
 void position_camera(State& s) {
@@ -161,7 +161,7 @@ void pickup(State& s,const Loot& i) {
 }
 void update_loot(State& s,uint8_t pressed) {
     for(auto i:space(s).loot) if(!s.has(i.item)&&close(s,i.x,i.y,11)) {
-        if(is_reward(i.item)&&s.boss_hp!=-1) continue;
+        if(is_reward(i.item)&&!s.boss_key_visible()) continue;
         if(i.price && !(pressed&Up)) continue;
         pickup(s,i);
     }
@@ -232,7 +232,7 @@ bool strike(State& s,Rect reach,bool projectile,Weapon weapon=Weapon::Arrow) {
     }
     for(size_t i=0;i<s.enemy_hp.size();++i) if(s.enemy_hp[i]&&!s.enemy_cooldown[i]&&!mask(static_cast<int>(i)) &&
          intersects(reach,enemy_body(s,i))) {
-        s.enemy_hp[i]=std::max(0,s.enemy_hp[i]-power); s.enemy_cooldown[i]=enemy_sword_stun; latch(static_cast<int>(i)); s.event=Event::Hit;
+        s.enemy_hp[i]=std::max(0,s.enemy_hp[i]-power); s.enemy_cooldown[i]=arrow?(weapon==Weapon::Balloon?balloon_stun:projectile_stun):enemy_sword_stun; latch(static_cast<int>(i)); s.event=Event::Hit;
         if(!s.enemy_hp[i]) {
             const int reward=region(s.room)>=2?20:10;
             s.coins=std::min(999,s.coins+reward);
@@ -256,7 +256,7 @@ bool strike(State& s,Rect reach,bool projectile,Weapon weapon=Weapon::Arrow) {
         if(arrow&&!valid) return true;
         if(valid) {
             latch(3);s.boss_hp=std::max(0,s.boss_hp-power);s.boss_cooldown=arrow?(w==2?balloon_stun:projectile_stun):enemy_sword_stun;s.event=Event::Hit;
-            if(!s.boss_hp) {s.boss_hp=-1;s.bones={};s.event=Event::Chime;announce(s,"BOSS DOWN / TAKE THE KEY");}
+            if(!s.boss_hp) {s.boss_hp=-1;s.boss_reward=boss_reward_ticks;s.bones={};s.event=Event::Chime;announce(s,"BOSS DOWN");}
             return true;
         }
     }
@@ -286,6 +286,7 @@ void update_boss(State& s,uint8_t& buttons,uint8_t& pressed) {
         if(!--s.boss_intro) {s.boss_hp=spec.hp;s.boss_age=0;s.event=Event::BossAwake;announce(s,spec.name);}
         return;
     }
+    if(s.boss_reward&&!--s.boss_reward) announce(s,"TAKE THE KEY");
     if(s.boss_hp<=0)return;
     ++s.boss_age;
     if(s.boss_cooldown)--s.boss_cooldown;

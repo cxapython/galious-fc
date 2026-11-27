@@ -202,7 +202,7 @@ void level(Canvas& c,const State& s,const rom::Art* art) {
             text(c,std::clamp(x-static_cast<int>(label.size())*3,2,width-static_cast<int>(label.size())*6),y-37,label,trim);
         }
     }
-    for(const auto& i:space.loot) if(!s.has(i.item)&&(!is_reward(i.item)||s.boss_hp==-1)) {
+    for(const auto& i:space.loot) if(!s.has(i.item)&&(!is_reward(i.item)||s.boss_key_visible())) {
         const int x=i.x-off,y=i.y;
         fill(c,{x-7,y-9,14,9},amber);
         fill(c,{x-5,y-12,10,4},gold);

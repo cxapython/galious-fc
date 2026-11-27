@@ -14,6 +14,9 @@ constexpr int player_half = 6, player_height = 22;
 constexpr int spawn_x = 384, spawn_y = 96;
 constexpr int attack_ticks = 12, attack_pose_ticks = 9, active_ticks = 4, menu_ticks = 16, switch_ticks = 14;
 constexpr int immunity_ticks = 128, transition_ticks = 20, max_hp = 8;
+// B7:$D5E8 seeds the defeat timer; B5:$8A76 decrements it to
+// $40 before the Great Key is spawned by B5:$8C6B.
+constexpr int boss_reward_ticks = (0x19 - 0x40 + 0x100) % 0x100;
 
 enum Button : uint8_t { Left=1, Right=2, Jump=4, Attack=8, Start=16, Up=32, Down=64, Shoot=128 };
 enum class Mode { Title, Entering, Castle, SelectOpening, Select, SelectClosing, Travel, Dead, Ending };
@@ -109,7 +112,7 @@ struct State {
     int arrival_x=spawn_x, arrival_y=spawn_y;
     int age=0, encounter_locale=0, block_hp=0;
     std::array<int,2> enemy_hp{}, enemy_cooldown{};
-    int chant=0, boss_hp=0, boss_age=0, boss_cooldown=0, boss_intro=0;
+    int chant=0, boss_hp=0, boss_age=0, boss_cooldown=0, boss_intro=0, boss_reward=0;
     bool chanting=false, bridge=false, returned=false;
     std::array<Bolt,3> shots{};
     std::array<Bolt,8> bones{};
@@ -117,12 +120,13 @@ struct State {
     std::string_view notice{};
     int notice_ticks=0;
     bool has(Item i) const {return (items & flag(i))!=0;}
-    bool arena_lock() const {return boss_at(room) && (boss_hp>0||boss_intro>0);}
+    bool boss_key_visible() const {return boss_hp<0&&!boss_reward;}
+    bool arena_lock() const {return boss_at(room) && (boss_hp>0||boss_intro>0||boss_reward>0);}
     auto fields() const {
         return std::tie(tick,mode,hero,selected,room,x,y,vy,air_direction,face,jump_age,apex_start,
             grounded,camera,timer,swing,struck,hurt,hurt_walk,hurt_direction,hp,previous,items,coins,arrows,
             destination,arrival_x,arrival_y,age,encounter_locale,block_hp,enemy_hp,enemy_cooldown,visited,weapon,experience,puppet_bridge,ending,chant,
-            boss_hp,boss_age,boss_cooldown,boss_intro,chanting,bridge,returned,shots,bones,event,notice,notice_ticks);
+            boss_hp,boss_age,boss_cooldown,boss_intro,boss_reward,chanting,bridge,returned,shots,bones,event,notice,notice_ticks);
     }
 };
 
