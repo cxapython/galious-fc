@@ -1,19 +1,12 @@
-# ROM 导入说明：当前只有只读验证工具
+# 私有 ROM 导入（RE1）
 
-**0.3.0 不需要 ROM，也不会查找、下载、加载或执行 ROM。** DMG 不含 ROM、模拟器、提取素材或这些研究工具；不能在 `.app` 内导入。若只想玩，跳过本页。
-
-在源码目录使用 Python 3.9+，手动传入自己保存在项目外的 FC 日本版 `[f1]` 文件。唯一支持的完整文件 SHA-256 是 `4654fdacbdafdcc431d29d0c1ee64889c6dc5d2edc576c892eee32c206d13b9a`（含 iNES 头；mapper 2、128 KiB PRG、无 CHR ROM）。文件名不是判断依据，标准 dump/改头版本不会自动替换基线。
+只支持 [fc-j-f1](versions.md) 的完整原始 SHA-256。应用不附带 ROM，不搜索磁盘，不执行原版代码，也不下载任何文件。未提供原件或缺少可用缓存时仍可完成全游戏，使用原创占位图音。
 
 ```sh
-ROM='/absolute/path/to/your-pinned-f1.nes'
-shasum -a 256 "$ROM"
-python3 tools/inspect_rom.py "$ROM"
-python3 tools/probe_room.py "$ROM"
-shasum -a 256 "$ROM"
+ROM=/绝对路径/原件.nes
+open build/GaliousFC.app --args --rom "$ROM"
 ```
 
-- `inspect_rom.py`：只读获取完整指纹、容器/银行元数据和候选分布；工具返回非零表示读取、指纹或结构不匹配。
-- `probe_room.py`：只读校验一个已验证的基础布局与图块定义摘要；正常输出 `assets_written: 0`，不输出地图、图像、音频或可由游戏加载的数据。样本对碰撞与出口未验证。
-- 若以后实现个人导入，仍需显式文件路径、整文件 SHA-256 白名单、在同一只读缓冲上验证边界；私有输出放项目和 `.app` 之外。不将 ROM 或导入结果提交或打包。当前版本没有此输出路径。
+退出已经打开的实例再导入。对于已安装版，把 `build/GaliousFC.app` 换成 `/Applications/GaliousFC.app`。首次显式指定后，图像/曲谱分别缓存到 `~/Library/Application Support/local.galiousfc.macos/`。下次普通启动不再读取 ROM。要恢复占位，退出并删除 `original-art-v2.cache` 和 `original-score-v2.cache`，保留 `checkpoint.g3`。旧图形／声音 v1 缓存不再读取；已试用 v1 的用户需要重新指定一次 ROM。错误来源会在应用日志给出拒绝原因，已有可用缓存不被覆盖。
 
-详见[指纹精确值和版本区别](versions.md)、[样本范围](m2-import-probe.md)、[资产政策](asset-policy.md)。
+iOS 共用缓存与解码，支持通过开发启动参数提供沙盒可读的原件路径；尚无实体机 Files 选择器。项目外的只读工具、私有输出约定及验证覆盖见 [图形](re-graphics.md)、[音频](re-audio.md)。任何缓存、原件与导出不进入 Git、DMG 或 IPA。

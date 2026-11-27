@@ -1,6 +1,6 @@
 # Galious FC · macOS 安装候选
 
-FC 版《大魔司教ガリウス》的 macOS arm64 原生重制。可从新档走完城堡和五世界，击倒五个 Boss 并救出 Pampers。地图依 FC 关键节点独立编排，美术和音效为原创。**运行不需要 ROM、模拟器、Homebrew 或网络。**
+FC 版《大魔司教ガリウス》的 macOS arm64 原生重制。可从新档走完城堡和五世界，击倒五个 Boss 并救出 Pampers。地图依 FC 关键节点独立编排，默认美术和音效为原创；可从用户自备 ROM 在本机导入已还原的部分。**运行不需要 ROM、模拟器、Homebrew 或网络。**
 
 ## 安装
 
@@ -58,7 +58,7 @@ tools/package_dmg.sh
 
 ## ROM 研究工具与里程碑
 
-- [ROM 导入说明](docs/rom-import.md)：本版没有运行时导入器；源码附带的两个工具仅对用户显式指定的 `[f1]` ROM 做只读核验，不写出素材。
+- [ROM 导入说明](docs/rom-import.md)：可显式导入符合 SHA-256 的 `[f1]` ROM 生成私有图形/曲谱缓存；应用和发行包默认不含、不依赖 ROM。
 - M0：[版本指纹](docs/versions.md) · [城堡和五世界](docs/world-spec.md) · [参考帧设计](docs/reference-assets.md) · [资产政策](docs/asset-policy.md) · [PRG 初探](docs/rom-data-notes.md)。
 - M1：[FC `[f1]` 采样](docs/m1-sampling.md) · [垂直切片验收](docs/m1-evidence/README.md)。
 - M2：[补采样](docs/m2-sampling.md) · [城堡和 W1 回放](docs/m2-evidence/README.md) · [样本房间只读探针](docs/m2-import-probe.md)。

@@ -383,6 +383,7 @@ public:
         std::string diagnostic;
         art_=rom::local_art(path_.parent_path(),source,diagnostic);
         if(!diagnostic.empty())SDL_Log("Artwork: %s",diagnostic.c_str());
+        sound_.import(path_.parent_path(),source);
         if (!path_.empty()) {
             stored_=read_checkpoint(path_);
             if (!stored_) stored_=read_checkpoint(path_.parent_path()/"checkpoint.g2");
@@ -499,6 +500,8 @@ private:
         }
     }
     bool paint() {
+        sound_.scene(state_);
+        sound_.pump();
         draw(canvas_,state_,art_?&*art_:nullptr);
         if (editing_) draw_password(canvas_,code_,error_);
 #ifdef GALIOUS_IOS
