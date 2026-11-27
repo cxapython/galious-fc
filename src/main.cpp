@@ -412,6 +412,17 @@ int run(int argc, char* argv[]) {
 
 int main(int argc, char* argv[]) {
     SDL_SetMainReady();
+    if (argc > 1 && std::string_view(argv[1]) == "--verify-audio") {
+        if (SDL_Init(0) != 0) return report_error("SDL_Init");
+        int code;
+        {
+            Sound sound;
+            code = sound.verify_output() ? 0 : report_error("audio proof");
+            if (!code) std::printf("%s: save tone queued and consumed\n",SDL_GetCurrentAudioDriver());
+        }
+        SDL_Quit();
+        return code;
+    }
     // Use borderless desktop fullscreen on the current display; don't create a Cocoa Space.
     SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0");
     if (argc > 1 && std::string_view(argv[1]) == "--verify-input")

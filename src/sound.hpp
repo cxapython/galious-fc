@@ -10,7 +10,8 @@ public:
     ~Sound();
     Sound(const Sound&)=delete;
     Sound& operator=(const Sound&)=delete;
-    void play(Event event);
+    bool play(Event event);
+    bool verify_output();
 private:
     SDL_AudioDeviceID device_=0;
 };
