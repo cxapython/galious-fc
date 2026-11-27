@@ -195,10 +195,10 @@ void level(Canvas& c,const State& s,const rom::Art* art) {
         const std::string_view key=e.button==Up?"UP":e.button==Down?"DN":e.button==Left?"<":">";
         text(c,x-(key.size()==1?2:5),y-19,key,trim);
         if(e.lock==Lock::Harp&&s.has(Harp))for(int rung=4;rung<=22;rung+=4)fill(c,{x-7,y-rung,14,1},gold);
-        if(std::abs(e.x-player_x)<24&&std::abs(e.y-s.y/unit)<26) {
+        if(region(e.to)!=world&&std::abs(e.x-player_x)<24&&std::abs(e.y-s.y/unit)<26) {
             const int destination=region(e.to);
             constexpr std::string_view names[]{"CASTLE","W1 FOREST","W2 VOLCANO","W3 GRAVE","W4 ICE","W5 RUINS","RESCUE"};
-            const auto label=world!=destination?names[destination]:room_spec(e.to).label;
+            const auto label=names[destination];
             text(c,std::clamp(x-static_cast<int>(label.size())*3,2,width-static_cast<int>(label.size())*6),y-37,label,trim);
         }
     }
@@ -346,8 +346,6 @@ void level(Canvas& c,const State& s,const rom::Art* art) {
             c[(i/32*8+y)*width+(i%32*8+x)]=rom::rgb(colors[pixel]);
         }
         fill(c,{0,24,width,7},rom::rgb(0x0f));
-        text(c,8,24,room_spec(s.room).label,gold);
-        text(c,54,24,s.hero==Hero::Popolon?"POPOLON":"APHRODITE",sea);
     } else {
         fill(c,{0,0,width,30},ink);
         fill(c,{0,30,width,1},edge);
@@ -359,7 +357,6 @@ void level(Canvas& c,const State& s,const rom::Art* art) {
         }
         constexpr std::string_view zones[]{"CASTLE","FOREST","VOLCANO","GRAVE","ICE","RUINS","RESCUE"};
         text(c,149,5,zones[world],pearl);
-        text(c,149,16,room_spec(s.room).label,gold);
         text(c,200,5,"C "+std::to_string(s.coins),gold);
         text(c,200,16,"R "+std::to_string(s.arrows),sea);
     }
