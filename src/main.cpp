@@ -2,6 +2,7 @@
 #include <SDL.h>
 
 #include <cstdio>
+#include <cstring>
 #include <memory>
 
 namespace {
@@ -10,7 +11,7 @@ int report_error(const char* operation) {
     return 1;
 }
 
-int run_window() {
+int run_window(bool probe) {
     const std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("Galious FC - M0", SDL_WINDOWPOS_CENTERED,
                          SDL_WINDOWPOS_CENTERED, 640, 480,
@@ -38,6 +39,17 @@ int run_window() {
         return report_error("draw empty window");
     }
 
+    if (probe) {
+        int width, height, pixels_w, pixels_h;
+        SDL_GetWindowSize(window.get(), &width, &height);
+        if (SDL_GetRendererOutputSize(renderer.get(), &pixels_w, &pixels_h) != 0) {
+            return report_error("SDL_GetRendererOutputSize");
+        }
+        std::fprintf(stderr, "window=%dx%d drawable=%dx%d video=%s shown=%d\n",
+                     width, height, pixels_w, pixels_h, SDL_GetCurrentVideoDriver(),
+                     (SDL_GetWindowFlags(window.get()) & SDL_WINDOW_SHOWN) != 0);
+    }
+
     SDL_Event event;
     while (SDL_WaitEvent(&event) != 0) {
         if (event.type == SDL_QUIT ||
@@ -55,12 +67,13 @@ int run_window() {
 }
 }  // namespace
 
-int main() {
+int main(int argc, char* argv[]) {
     SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         return report_error("SDL_Init");
     }
-    const int result = run_window();
+    const bool probe = argc == 2 && std::strcmp(argv[1], "--window-probe") == 0;
+    const int result = run_window(probe);
     SDL_Quit();
     return result;
 }
