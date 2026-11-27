@@ -13,7 +13,7 @@ const Region& zone(const Map& m,const Run& s) {return m.regions[s.here.world];}
 Anchor pos(const Run& s,int dx=0,int dy=0) {return {s.here.at.x+dx,s.here.at.row,s.here.at.y+dy};}
 bool bit7(rom::Byte value) {return value&0x80;}
 rom::Byte probe(const Map& m,const Run& s,int dx,int dy) {
-    return zone(m,s).collision_at(layout_variant(m,s),pos(s,dx,dy));
+    return zone(m,s).collision_at(layout_variant(m,s),pos(s,dx,dy),s.terrain);
 }
 bool exists(const Map& m,const Run& s,Anchor a) {
     return a.x>=0&&zone(m,s).page_at(layout_variant(m,s),a.row,a.x/page_width);
@@ -22,7 +22,9 @@ bool stand(const Map& m,const Run& s) {
     if(s.here.at.y>=240&&exists(m,s,{s.here.at.x,s.here.at.row+1,hud_height}))return false;
     return bit7(probe(m,s,-6,0)|probe(m,s,6,0));
 }
+void clear_terrain(Run& s) {s.terrain.clear();s.sword_probe_age=0;}
 void local_reset(Run& s) {
+    clear_terrain(s);
     s.actors.clear();s.projectiles={};s.hurt=0;s.swing=0;s.service=-1;
     s.grounded=false;s.climbing=false;s.ladder_delay=0;s.jump_frame=-1;s.apex=-1;
 }
@@ -30,18 +32,9 @@ void arrive(const Map& m,Run& s) {
     s.here=s.target;
     if(s.lobby_return.world&&s.here==s.lobby_return)s.lobby_return={};
     const auto& z=zone(m,s);
-    if(s.arena) {
-        // Keep the boss scroll anchored to the appended arena page. The ROM
-        // repositions during the intro; settle an obstructed side before play.
-        s.camera=2*page_width;
-        for(int delta=0;delta<64;++delta) {
-            const auto x=s.target.at.x+delta;
-            if(!bit7(z.collision_at(layout_variant(m,s),{x-6,s.here.at.row,s.here.at.y-1})|
-                     z.collision_at(layout_variant(m,s),{x+6,s.here.at.row,s.here.at.y-20}))) {
-                s.here.at.x=x;break;
-            }
-        }
-    } else s.camera=z.centered_camera(s.here.at.x);
+    if(s.arena)s.camera=2*page_width;
+    else if(is_rescue(m,s))s.camera=4*page_width;
+    else s.camera=z.centered_camera(s.here.at.x);
     s.mode=Mode::Castle;
     local_reset(s);
     s.grounded=stand(m,s);
@@ -50,7 +43,7 @@ void travel(Run& s,Location to) {
     s.target=to;s.timer=transition_ticks;s.mode=Mode::Travel;s.event=Event::Door;s.service=-1;
 }
 void row_cut(const Map& m,Run& s,Anchor a) {
-    s.here.at=a;s.actors.clear();s.projectiles={};s.event=Event::Door;
+    clear_terrain(s);s.here.at=a;s.actors.clear();s.projectiles={};s.event=Event::Door;
     s.camera=zone(m,s).centered_camera(a.x);
 }
 void damage(Run& s,int amount) {
@@ -80,7 +73,14 @@ bool climb(const Map& m,Run& s,int dy) {
     } else {
         const auto head=probe(m,s,-2,dy-2)|probe(m,s,2,dy-2);
         const auto foot=probe(m,s,0,dy);
-        if(dy<0&&head!=8)return false;
+        if(dy<0&&head!=8) {
+            // B5:$83DD–83F2: leave the ladder after the first upward pixel;
+            // a solid head probe also steps up $11 onto the platform.
+            s.here.at=next;
+            if(bit7(head))s.here.at.y-=0x11;
+            s.climbing=false;s.jump_frame=-1;s.grounded=stand(m,s);
+            return true;
+        }
         if(dy>0&&(bit7(foot)||(foot&0x20)))return false;
         s.here.at=next;
     }
@@ -130,7 +130,7 @@ void move(const Map& m,Run& s,uint8_t buttons,uint8_t pressed) {
                 const auto below=pos(s);
                 const Anchor landing{below.x,below.row+1,54};
                 if(exists(m,s,landing)&&!bit7(zone(m,s).collision_at(layout_variant(m,s),landing))) row_cut(m,s,landing);
-                else {damage(s,max_hp);break;}
+                else {damage(s,s.hp[static_cast<unsigned>(s.hero)]);break;}
             } else if(stand(m,s)) {s.jump_frame=-1;break;}
             else ++s.here.at.y;
         }
@@ -140,7 +140,13 @@ void move(const Map& m,Run& s,uint8_t buttons,uint8_t pressed) {
     const auto floor=probe(m,s,0,-1);
     // Hazard/contact classes remain distinct from bit 7 (solid).
     if(floor==0x23||floor==0x24)damage(s,1);
-    if(!s.arena)s.camera=zone(m,s).centered_camera(s.here.at.x);
+    if(!s.arena&&!is_rescue(m,s))s.camera=zone(m,s).centered_camera(s.here.at.x);
+    // Offscreen columns are rebuilt as they stream in. Never apply a strip's
+    // edits to another row, nor to another sector that occupies the same slot.
+    s.terrain.erase(std::remove_if(s.terrain.begin(),s.terrain.end(),[&](const TerrainEdit& e) {
+        const int x=e.col*page_width+16*(e.index%16);
+        return x+16<=s.camera||x>=s.camera+page_width||zone(m,s).page_id(layout_variant(m,s),s.here.at.row,e.col)!=e.page;
+    }),s.terrain.end());
 }
 
 bool near(const Run& s,int x,int y,int dx,int dy) {
@@ -151,8 +157,14 @@ bool blade(const Run& s,int x,int y,int padding=0) {
     return s.swing>attack_ticks-active_ticks&&d>=-padding&&d<=20+padding&&std::abs(s.here.at.y-y)<=14+padding;
 }
 void get_item(Run& s,int id) {
+    if(s.has(id))return;
+    const bool great=id>=int(great_key(0))&&id<=int(great_key(5));
+    const auto old_capacity=vitality_capacity(s.inventory);
     s.gain(id);s.event=Event::Pickup;
-    announce(s,id>=0x21&&id<=0x27?"GREAT KEY":"ITEM FOUND");
+    // B7:$E563–E595 raises both caps by 8, refilling only live heroes.
+    const auto capacity=vitality_capacity(s.inventory);
+    if(great&&capacity>old_capacity)for(auto& vitality:s.hp)if(vitality)vitality=capacity;
+    announce(s,great?"GREAT KEY":"ITEM FOUND");
 }
 void sync_actors(const Map& m,Run& s) {
     const auto& records=zone(m,s).objects;
@@ -195,13 +207,48 @@ void boss_move(Run& s,Actor& a,const Object& o) {
                 if(k%52==1)emit(s,a.x,a.y,towards*3,0);break;
     }
 }
+bool abrade(const Map& m,Run& s,Anchor at) {
+    const auto& z=zone(m,s);
+    const auto variant=layout_variant(m,s);
+    const auto* q=z.cover_at(variant,at);
+    if(!q||!(z.collision_at(variant,at,s.terrain)&0x10))return false;
+    const auto col=at.x/page_width;
+    const auto id=z.page_id(variant,at.row,col);
+    const auto it=std::find_if(s.terrain.begin(),s.terrain.end(),[&](const TerrainEdit& e) {
+        return e.col==col&&e.index==q->index&&e.page==id;
+    });
+    // B7:$F6FA–F724 increments the packed overlay and leaves base phase 0 alone.
+    if(it==s.terrain.end())s.terrain.push_back({col,q->index,id,2});
+    else if(it->phase==0)return false;
+    else it->phase=rom::Byte((it->phase+1)&3);
+    return true;
+}
+void update_sword_probe(const Map& m,Run& s) {
+    if(!s.sword_probe_age)return;
+    const auto age=s.sword_probe_age++;
+    const int x=s.sword_probe_x+s.sword_probe_face*2*age;
+    if(age%8==0) {
+        const Anchor a{x,s.here.at.row,s.sword_probe_y};
+        const bool hit=abrade(m,s,a)||abrade(m,s,{x+8*s.sword_probe_face,a.row,a.y});
+        if(hit)s.event=Event::Hit;
+        // EF4C/EF56 starts a $10 span countdown for sword slot $02.
+        // This port uses the leading trace; original Aphrodite/trailing
+        // traces and other tools still require separate verification.
+        if(!hit||age==(s.has(0x02)?16:1)*8)s.sword_probe_age=0;
+    }
+}
 void act(const Map& m,Run& s,uint8_t pressed) {
     if(s.swing)--s.swing;
     if(s.hurt)--s.hurt;
     if((pressed&Attack)&&!s.swing) {
         for(auto& a:s.actors)a.struck=false;
         s.swing=attack_ticks;s.event=Event::Sword;
+        if(!s.sword_probe_age&&(s.has(0x01)||s.has(0x02))) {
+            s.sword_probe_age=1;s.sword_probe_face=s.face;
+            s.sword_probe_x=s.here.at.x+8*s.face;s.sword_probe_y=s.here.at.y-10;
+        }
     }
+    update_sword_probe(m,s);
     if(s.reward&&!--s.reward) {s.key_visible=true;s.key_y=64;s.event=Event::Chime;}
     if(s.boss_intro&&!--s.boss_intro)s.event=Event::BossAwake;
     sync_actors(m,s);
@@ -220,7 +267,7 @@ void act(const Map& m,Run& s,uint8_t pressed) {
         ++a.age;
         if(boss)boss_move(s,a,o);
         else if(a.age%2==0) {
-            const auto front=z.collision_at(layout_variant(m,s),{a.x+5*a.direction,o.at.row,a.y-6});
+            const auto front=z.collision_at(layout_variant(m,s),{a.x+5*a.direction,o.at.row,a.y-6},s.terrain);
             if(bit7(front)||std::abs(a.x+a.direction-o.at.x)>32)a.direction=-a.direction;
             else a.x+=a.direction;
         }
@@ -244,7 +291,7 @@ void act(const Map& m,Run& s,uint8_t pressed) {
         else if(near(s,b.x,b.y+8,7,11)) {damage(s,1);b.ttl=0;}
     }
     if(s.key_visible) {
-        if(s.key_y<height-1&&!bit7(z.collision_at(layout_variant(m,s),{640,s.here.at.row,s.key_y})))++s.key_y;
+        if(s.key_y<height-1&&!bit7(z.collision_at(layout_variant(m,s),{640,s.here.at.row,s.key_y},s.terrain)))++s.key_y;
         if(near(s,640,s.key_y,12,14)) {
             get_item(s,great_key(s.here.world));s.key_visible=false;s.arena=false;
             if(s.here.world<5) travel(s,s.lobby_return);
@@ -267,7 +314,8 @@ void process_chant(const Map& m,Run& s,uint8_t pressed) {
     if(nes_input(pressed)!=z.chant[s.chant_index]) {s.chant_index=0;return;}
     if(++s.chant_index==z.chant_size) {
         s.chant_index=0;s.arena=true;s.boss_intro=0xc0;s.boss_age=0;
-        travel(s,{s.here.world,{512,z.height,z.arena_lobby.y}});
+        // B7:$E6F9/$E6FB change the camera and high X byte only.
+        travel(s,{s.here.world,{2*page_width+s.here.at.x%page_width,z.height,s.here.at.y}});
     }
 }
 void door(const Map& m,Run& s,const Service& d) {
@@ -291,8 +339,11 @@ void door(const Map& m,Run& s,const Service& d) {
         if(s.has(great_key(w)))return;
         s.lobby_return=s.here;s.chant_index=0;
         travel(s,{w,z.arena_lobby});
-    } else if(w==5&&slot==5&&s.here.at.row==z.height) {
-        travel(s,{5,{1152,z.height,80}});
+    } else if(w==5&&s.here.at.row==z.height&&(slot==4||slot==5)) {
+        // The pre-key lobby door restores the saved outside position via
+        // B7:$FC58/$FB09. Only slot 5 with $27 takes the $FC75 rescue branch.
+        if(slot==4)travel(s,s.lobby_return);
+        else travel(s,{5,{1152,z.height,s.here.at.y}});
     } else if(kind==7||kind==8||kind==0x19||(kind>=0x0d&&kind<=0x10)) {
         s.service=static_cast<int>(slot);s.event=Event::Door;
     }
@@ -312,13 +363,23 @@ void service(Run& s,const Service& d,uint8_t pressed) {
             break;
         }
         case 8: s.event=Event::Save;break;
-        case 0x19: s.hp={max_hp,max_hp};s.event=Event::Chime;break;
+        case 0x19: {
+            const auto cap=vitality_capacity(s.inventory);
+            s.hp={cap,cap};s.event=Event::Chime;break;
+        }
         default: announce(s,"LISTEN TO THE SHRINE");break;
     }
     s.service=-1;
 }
 }
 
+int vitality_capacity(const std::array<uint8_t,16>& inventory) {
+    // All six Great Key bits occupy the low six bits of the same byte.
+    constexpr auto base=great_key(0)/8;
+    int capacity=max_hp;
+    for(unsigned w=0;w<=5;++w)if(inventory[base]&(0x80>>(great_key(w)%8)))capacity+=8;
+    return std::min(capacity,0x30); // B7:$E587 CMP #$31
+}
 bool is_boss(int world,int object) {return world>=1&&world<=5&&object==boss_ids[world];}
 bool is_rescue(const Map& m,const Run& s) {
     return s.here.world==5&&s.here.at.row==m.regions[5].height&&s.here.at.x/page_width==4;
@@ -328,7 +389,9 @@ unsigned layout_variant(const Map& m,const Run& s) {
 }
 DoorLock door_lock(const Run& s,const Region& z,const Service& d) {
     const auto slot=std::find_if(z.services.begin(),z.services.end(),[&](const Service& entry){return &entry==&d;})-z.services.begin();
-    if(!s.here.world&&d.parameters[0]==0x14&&slot>=1&&slot<=5&&!s.has(0x20+slot))return DoorLock::MissingGreatKey;
+    // B7:$FB42 CMP #$14 leaves C set for $FB4A ADC #$20.
+    if(!s.here.world&&d.parameters[0]==0x14&&slot>=1&&slot<=5&&!s.has(great_key(static_cast<int>(slot)-1)))
+        return DoorLock::MissingGreatKey;
     if(!s.here.world&&d.page==z.entry_sector&&!s.has(0x16))return DoorLock::CastleSeal;
     if(s.arena&&!s.key_visible)return DoorLock::ArenaInProgress;
     if(s.here.world==5&&slot==5&&s.here.at.row==z.height&&!s.has(great_key(5)))return DoorLock::MissingFinalKey;
@@ -380,7 +443,7 @@ void step(const Map& m,Run& s,uint8_t buttons) {
         process_chant(m,s,pressed);
         if(s.mode==Mode::Travel)return;
     }
-    if((pressed&Down)&&!s.arena)if(const auto* d=z.door_at(layout_variant(m,s),s.here.at)) {door(m,s,*d);return;}
+    if((pressed&Down)&&!s.arena)if(const auto* d=z.door_at(layout_variant(m,s),s.here.at,s.terrain)) {door(m,s,*d);return;}
     move(m,s,buttons,pressed);
     if(s.mode==Mode::Castle)act(m,s,pressed);
 }

@@ -496,7 +496,7 @@ void draw_fc(Canvas& c,const fc::Map& map,const fc::Run& s,const rom::Art* art) 
     }
     c.fill(rom::rgb(0x0f));
     const auto w=s.here.world;
-    const auto bg=map.background(w,fc::layout_variant(map,s),s.here.at.row,s.camera,s.tick);
+    const auto bg=map.background(w,fc::layout_variant(map,s),s.here.at.row,s.camera,s.tick,s.terrain);
     std::transform(bg.begin(),bg.end(),c.begin()+fc::hud_height*width,rom::rgb);
     const auto& records=map.regions[w].objects;
     for(const auto& actor:s.actors) {
@@ -536,11 +536,14 @@ void draw_fc(Canvas& c,const fc::Map& map,const fc::Run& s,const rom::Art* art) 
     if(!s.hurt||(s.hurt/4)%2==0)
         hero(c,at.x-s.camera,at.y,s.hero,s.face,(s.previous&(Left|Right|Up|Down))?1+(s.tick/5)%2:0,
             s.swing>attack_ticks-attack_pose_ticks,art);
-    if(art)draw_hud(c,s.hp,s.coins,s.arrows,*art);
+    const int cap=fc::vitality_capacity(s.inventory);
+    // Present vitality in the existing 8-cell HUD without widening the bands.
+    const std::array<int,2> bars{(s.hp[0]*8+cap-1)/cap,(s.hp[1]*8+cap-1)/cap};
+    if(art)draw_hud(c,bars,s.coins,s.arrows,*art);
     else {
         text(c,8,5,"POPOLON",sea);text(c,82,5,"APHRODITE",violet);
-        for(int i=0;i<s.hp[0];++i)fill(c,{8+i*6,16,4,5},sea);
-        for(int i=0;i<s.hp[1];++i)fill(c,{82+i*6,16,4,5},violet);
+        for(int i=0;i<bars[0];++i)fill(c,{8+i*6,16,4,5},sea);
+        for(int i=0;i<bars[1];++i)fill(c,{82+i*6,16,4,5},violet);
     }
     if(!s.notice.empty())center(c,34,s.notice,gold);
     if(s.service>=0) {

@@ -1,8 +1,8 @@
 # Galious FC · macOS / iOS 0.4.0
 
-FC 版《大魔司教ガリウス》的 macOS arm64 原生重制。可从新档走完城堡和五世界，击倒五个 Boss 并救出 Pampers。地图依 FC 关键节点独立编排，默认美术和音效为原创；可从用户自备 ROM 在本机导入已还原的部分。**运行不需要 ROM、模拟器、Homebrew 或网络。**
+FC 版《大魔司教ガリウス》的 macOS／iOS arm64 原生重制。已交付的 0.4.0 在旧布局中可打完五世界并救出 Pampers，使用原创占位图音或在本机导入的素材。**旧布局不需要 ROM；构建不内嵌模拟器，不依赖 Homebrew 或网络。**
 
-开发分支的原生 FC 地图需重新导入一次用户的 `[f1]` ROM，见 [原生地图运行与验收](docs/fc-map-runtime.md)。未导入时仍可运行旧 Demo；0.5.0 尚未发布。
+开发分支导入自备 `[f1]` ROM 后使用解码的原生 FC 地图；已有 `GFMEDIA2` 缓存须重新导入才能启用动态地块。未导入时仍可运行旧 Demo。原生地图尚未通过新档到结局验收，**0.5.0 未发布**。见 [原生地图运行与验收](docs/fc-map-runtime.md)。
 
 ## 安装
 
@@ -34,7 +34,7 @@ shasum -a 256 -c SHA-256SUMS
 | 保存／复制密码／输入密码 | F5／F6／F9 | Athena 祠处按 ↑ 保存 |
 | 无边框全屏／退出 | F11／Esc | — |
 
-开局在 E-5；落到 F-5 下层取钥匙，再经 F-6、F-7 到 W1。详见[五世界走法、召唤与道具](docs/m3-implementation.md)。若 F5–F11 默认触发 macOS 功能，请同按 `Fn`（或 🌐）。
+旧 Demo 的五世界走法见 [M3 玩法说明](docs/m3-implementation.md)。原生开发地图从 FC `$12` 开局，不使用旧攻略格编号；见 [原生运行说明](docs/fc-map-runtime.md)。若 F5–F11 默认触发 macOS 功能，请同按 `Fn`（或 🌐）。
 
 ## 存档与密码
 

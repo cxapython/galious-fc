@@ -50,6 +50,11 @@ void decode_page(Region& region,const rom::Image& image,int id,int layout,int de
     }
     const auto* thresholds=image.at(6,limits,16);
     const auto* flags=image.at(7,0xcd96,16);
+    const auto classify=[&](Byte p) {
+        const auto* limit=std::find_if(thresholds,thresholds+16,[&](Byte b){return p<b;});
+        require(limit!=thresholds+16,"unclassified FC floor tile");
+        return flags[limit-thresholds];
+    };
     for(int j=0;j<columns*rows;++j) {
         const int id=page.metatiles[j];
         require(id<(attrs-definitions)/16,"bad FC metatile index");
@@ -58,17 +63,26 @@ void decode_page(Region& region,const rom::Image& image,int id,int layout,int de
         const int base_x=j%columns,base_y=j/columns;
         for(int q=0;q<4;++q) {
             const int qx=base_x*2+q%2,qy=base_y*2+q/2,qi=qy*16+qx;
+            Cover cover{static_cast<Byte>(qi)};
             const bool replacement=covered[qi];
             for(int sy=0;sy<2;++sy)for(int sx=0;sx<2;++sx) {
-                const Byte p=replacement?Byte(thresholds[2]+2*sx+sy):metatile[(q%2)*2+(q/2)*8+4*sy+sx];
-                page.tiles[(qy*2+sy)*32+qx*2+sx]={p,replacement?Byte(1):Byte((pal>>(q*2))&3)};
-                if(sx||sy)continue;
-                const auto* limit=std::find_if(thresholds,thresholds+16,[&](Byte b){return p<b;});
-                require(limit!=thresholds+16,"unclassified FC floor tile");
-                page.collision[qi]=flags[limit-thresholds];
+                const int k=sy*2+sx;
+                cover.phases[0].tiles[k]={metatile[(q%2)*2+(q/2)*8+4*sy+sx],Byte((pal>>(q*2))&3)};
+                if(replacement)for(int phase=1;phase<=3;++phase) {
+                    // B7:$CCB8–CCDC: four patterns per overlay phase, column-major.
+                    const auto p=Byte(thresholds[2]+4*(phase-1)+2*sx+sy);
+                    cover.phases[phase].tiles[k]={p,1};
+                }
+                page.tiles[(qy*2+sy)*32+qx*2+sx]=cover.phases[replacement?1:0].tiles[k];
+            }
+            page.collision[qi]=classify(cover.phases[replacement?1:0].tiles[0].pattern);
+            if(replacement) {
+                for(auto& phase:cover.phases)phase.collision=classify(phase.tiles[0].pattern);
+                page.covers.push_back(cover);
             }
         }
     }
+    std::sort(page.covers.begin(),page.covers.end(),[](const Cover& a,const Cover& b){return a.index<b.index;});
     region.pages[id]=std::move(result);
 }
 } // namespace
@@ -80,16 +94,41 @@ rom::Byte Region::page_id(unsigned variant,int row,int col) const {
     return i<grid.size()?grid[i]:empty_page;
 }
 const Page* Region::page_at(unsigned variant,int row,int col) const {return pages[page_id(variant,row,col)].get();}
-rom::Byte Region::collision_at(unsigned variant,Anchor pos) const {
-    if(pos.x<0||pos.y<hud_height||pos.y>=hud_height+page_height)return 0xe8;
-    const auto* p=page_at(variant,pos.row,pos.x/page_width);
-    return p?p->collision[((pos.y-hud_height)/16)*16+(pos.x%page_width)/16]:0xe8;
+namespace {
+int quadrant_index(Anchor p) {return ((p.y-hud_height)/16)*16+(p.x%page_width)/16;}
+const Cover* find_cover(const Page& page,int index) {
+    const auto it=std::lower_bound(page.covers.begin(),page.covers.end(),index,
+                                  [](const Cover& q,int i){return q.index<i;});
+    return it!=page.covers.end()&&it->index==index?&*it:nullptr;
 }
-const Service* Region::door_at(unsigned variant,Anchor pos) const {
+const Quadrant* edited_quadrant(const Page& p,rom::Byte id,int col,int index,const TerrainEdits& edits) {
+    for(const auto& e:edits)if(e.col==col&&e.index==index&&e.page==id) {
+        const auto* cover=find_cover(p,index);
+        return cover&&e.phase<cover->phases.size()?&cover->phases[e.phase]:nullptr;
+    }
+    return nullptr;
+}
+}
+const Cover* Region::cover_at(unsigned variant,Anchor pos) const {
+    if(pos.x<0||pos.y<hud_height||pos.y>=hud_height+page_height)return nullptr;
+    const auto* p=page_at(variant,pos.row,pos.x/page_width);
+    return p?find_cover(*p,quadrant_index(pos)):nullptr;
+}
+rom::Byte Region::collision_at(unsigned variant,Anchor pos,const TerrainEdits& edits) const {
+    if(pos.x<0||pos.y<hud_height||pos.y>=hud_height+page_height)return 0xe8;
+    const auto col=pos.x/page_width;
+    const auto id=page_id(variant,pos.row,col);
+    const auto* p=pages[id].get();
+    if(!p)return 0xe8;
+    const auto qi=quadrant_index(pos);
+    if(const auto* q=edited_quadrant(*p,id,col,qi,edits))return q->collision;
+    return p->collision[qi];
+}
+const Service* Region::door_at(unsigned variant,Anchor pos,const TerrainEdits& edits) const {
     if(pos.x<0)return nullptr;
     const auto id=page_id(variant,pos.row,pos.x/page_width);
-    if(id==empty_page||(collision_at(variant,{pos.x-12,pos.row,pos.y-17})|
-                        collision_at(variant,{pos.x+12,pos.row,pos.y-17}))!=0x20)return nullptr;
+    if(id==empty_page||(collision_at(variant,{pos.x-12,pos.row,pos.y-17},edits)|
+                        collision_at(variant,{pos.x+12,pos.row,pos.y-17},edits))!=0x20)return nullptr;
     const auto found=std::find_if(services.begin(),services.end(),[&](const auto& d){return d.page==id;});
     return found==services.end()?nullptr:&*found;
 }
@@ -197,7 +236,7 @@ Map decode(const rom::Image& image) {
     for(auto id:output.arena_palette)palette_entry(id);
     return output;
 }
-AreaPixels Map::background(int world,unsigned variant,int row,int camera,unsigned tick) const {
+AreaPixels Map::background(int world,unsigned variant,int row,int camera,unsigned tick,const TerrainEdits& edits) const {
     AreaPixels out;
     out.fill(0x0f);
     if(world<0||world>=int(regions.size()))return out;
@@ -212,11 +251,18 @@ AreaPixels Map::background(int world,unsigned variant,int row,int camera,unsigne
     }
     const int first=camera/page_width;
     for(int col=first;col<=first+1;++col) {
-        const auto* page=z.page_at(variant,row,col);
+        const auto id=z.page_id(variant,row,col);
+        const auto* page=z.pages[id].get();
         if(!page)continue;
+        // Resolve edits once per page, not once per pixel.
+        auto tiles=page->tiles;
+        for(const auto& e:edits)if(e.col==col&&e.page==id&&e.phase<4)if(const auto* q=find_cover(*page,e.index)) {
+            const int tx=(e.index%16)*2,ty=(e.index/16)*2;
+            for(int k=0;k<4;++k)tiles[(ty+k/2)*32+tx+k%2]=q->phases[e.phase].tiles[k];
+        }
         const int dx=col*page_width-camera;
         for(int y=0;y<page_height;++y)for(int x=std::max(-dx,0);x<std::min(page_width,page_width-dx);++x) {
-            const auto t=page->tiles[(y/8)*32+x/8];
+            const auto t=tiles[(y/8)*32+x/8];
             const auto color=z.patterns[t.pattern][(y%8)*8+x%8];
             out[y*page_width+dx+x]=palettes[colors[t.palette]][color];
         }

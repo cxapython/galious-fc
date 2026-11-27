@@ -14,10 +14,25 @@ struct Anchor {
     bool operator==(const Anchor& rhs) const {return x==rhs.x&&row==rhs.row&&y==rhs.y;}
 };  // World x; y includes the HUD offset.
 struct Tile { rom::Byte pattern{}, palette{}; };
+struct Quadrant { std::array<Tile,4> tiles{}; rom::Byte collision=0x28; };
+struct Cover {
+    rom::Byte index{};
+    // Wire order: exposed base, then overlay phases $01, $02, $03.
+    std::array<Quadrant,4> phases{};
+};
+struct TerrainEdit {
+    int col{}, index{};
+    rom::Byte page{}, phase{};
+    bool operator==(const TerrainEdit& rhs) const {
+        return col==rhs.col&&index==rhs.index&&page==rhs.page&&phase==rhs.phase;
+    }
+};
+using TerrainEdits=std::vector<TerrainEdit>; // transient edits for one active row
 struct Page {
     std::array<Tile, (page_width/8)*(page_height/8)> tiles{};
     std::array<rom::Byte, (page_width/16)*(page_height/16)> collision{};
     std::array<rom::Byte, columns*rows> metatiles{};
+    std::vector<Cover> covers; // sorted by 16 px quadrant, absent in old GFMEDIA2
 };
 struct Object {
     Anchor at;
@@ -45,8 +60,9 @@ struct Region {
     std::array<std::array<rom::Byte,64>,256> patterns{};
     rom::Byte page_id(unsigned variant, int row, int col) const;
     const Page* page_at(unsigned variant, int row, int col) const;
-    rom::Byte collision_at(unsigned variant, Anchor pos) const;
-    const Service* door_at(unsigned variant, Anchor pos) const;
+    const Cover* cover_at(unsigned variant,Anchor pos) const;
+    rom::Byte collision_at(unsigned variant,Anchor pos,const TerrainEdits& edits={}) const;
+    const Service* door_at(unsigned variant,Anchor pos,const TerrainEdits& edits={}) const;
     int centered_camera(int x) const;
 };
 using AreaPixels=std::array<rom::Byte,page_width*page_height>;
@@ -56,11 +72,11 @@ struct Map {
     std::array<rom::Byte,12> castle_torches{};
     std::array<rom::Byte,4> arena_palette{};
     // Resolves both sides of the viewport against the same horizontal strip.
-    AreaPixels background(int world,unsigned variant,int row,int camera,unsigned tick) const;
+    AreaPixels background(int world,unsigned variant,int row,int camera,unsigned tick,const TerrainEdits& edits={}) const;
 };
 // Static extraction only; caller supplies the Image returned by rom::read_image.
 Map decode(const rom::Image& image);
 rom::Bytes pack_map(const Map& map);
-std::unique_ptr<Map> unpack_map(const rom::Bytes& bytes);
+std::unique_ptr<Map> unpack_map(const rom::Bytes& bytes,bool covers=true);
 constexpr std::size_t max_map_payload = 2*1024*1024;
 } // namespace galious::fc

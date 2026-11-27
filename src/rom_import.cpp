@@ -1,9 +1,10 @@
 #include "rom_import.hpp"
+#include <fstream>
 #include <stdexcept>
 
 namespace galious::rom {
 namespace {
-constexpr char old_tag[]="GFMEDIA1\n", tag[]="GFMEDIA2\n";
+constexpr char old_tag[]="GFMEDIA1\n", map_tag[]="GFMEDIA2\n", tag[]="GFMEDIA3\n";
 constexpr auto cache_header_size=sizeof(tag)-1+sizeof(fingerprint)-1+1+64;
 std::filesystem::path cache_path(const std::filesystem::path& support) {return support/"original-media.cache";}
 }
@@ -38,9 +39,13 @@ LocalMedia load_media(const std::filesystem::path& support) {
     if(size<cache_header_size+base||size>cache_header_size+base+fc::max_map_payload)
         throw std::runtime_error("invalid media cache size");
     const bool old=size==cache_header_size+base;
-    const auto payload=read_cache(path,old?old_tag:tag,static_cast<std::size_t>(size)-cache_header_size);
+    std::ifstream file(path,std::ios::binary);
+    std::string prefix(sizeof(tag)-1,'\0');
+    if(!file.read(prefix.data(),prefix.size()))throw std::runtime_error("media cache header unavailable");
+    const bool covers=prefix==tag;
+    const auto payload=read_cache(path,old?old_tag:covers?tag:map_tag,static_cast<std::size_t>(size)-cache_header_size);
     const auto split=payload.begin()+art_payload_size(), end_scores=payload.begin()+base;
     return {unpack_art(Bytes(payload.begin(),split)),unpack_scores(Bytes(split,end_scores)),
-        old?nullptr:fc::unpack_map(Bytes(end_scores,payload.end()))};
+        old?nullptr:fc::unpack_map(Bytes(end_scores,payload.end()),covers)};
 }
 }

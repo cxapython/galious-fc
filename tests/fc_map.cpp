@@ -41,5 +41,12 @@ int main() {
     check(!region.door_at(0,{256+43,0,112})&&region.door_at(0,{256+44,0,112})&&
           region.door_at(0,{256+51,0,97})&&!region.door_at(0,{256+52,0,97})&&
           !region.door_at(1,{256+48,0,112})&&!region.door_at(0,{256+44,0,113}),"door samples are not an entire sector");
+    fc::Cover cover{2*16+2};
+    cover.phases[0].collision=0x20;
+    cover.phases[1].collision=0xf8;
+    region.pages[6]->collision[cover.index]=0xf8;
+    region.pages[6]->covers.push_back(cover);
+    check(!region.door_at(0,{256+48,0,112})&&
+          region.door_at(0,{256+48,0,112},{{1,cover.index,6,0}}),"door probe sees edited collision");
     check(region.collision_at(0,{44,0,47})==0xe8&&region.collision_at(0,{512,0,97})==0xe8,"invalid sample must be blocked");
 }

@@ -12,9 +12,10 @@ Save checkpoint(const Run& s) {return {s.here,s.hero,s.hp,s.inventory,s.coins,s.
 bool restore(const Map& m,Run& s,const Save& data) {
     const auto [world,at]=data.location;
     const int h=static_cast<int>(data.hero);
+    const int cap=vitality_capacity(data.inventory);
     if(world<0||world>5||h<0||h>1||data.hp[h]==0||at.x<0||at.y<hud_height||at.y>=height||
        data.coins<0||data.coins>999||data.arrows<0||data.arrows>255||
-       std::any_of(data.hp.begin(),data.hp.end(),[](int hp){return hp<0||hp>max_hp;}))return false;
+       std::any_of(data.hp.begin(),data.hp.end(),[cap](int hp){return hp<0||hp>cap;}))return false;
     Run next;
     next.tick=s.tick;next.previous=s.previous;next.here=data.location;next.target=next.here;
     next.hero=data.hero;next.selected=data.hero;next.hp=data.hp;next.inventory=data.inventory;
@@ -24,7 +25,7 @@ bool restore(const Map& m,Run& s,const Save& data) {
     const auto variant=layout_variant(m,next);
     if(!z.page_at(variant,at.row,at.x/page_width)||(data.ending&&(!is_rescue(m,next)||!next.has(great_key(5)))))return false;
     next.mode=data.ending?Mode::Ending:Mode::Castle;
-    next.camera=z.centered_camera(at.x);
+    next.camera=is_rescue(m,next)?4*page_width:z.centered_camera(at.x);
     next.grounded=(z.collision_at(variant,{at.x-6,at.row,at.y})|z.collision_at(variant,{at.x+6,at.row,at.y}))&0x80;
     next.event=Event::Save;
     s=std::move(next);

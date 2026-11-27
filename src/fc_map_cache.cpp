@@ -44,6 +44,14 @@ rom::Bytes pack_map(const Map& map) {
             if(!ptr)continue;
             w.bytes(ptr->metatiles);w.bytes(ptr->collision);
             for(auto tile:ptr->tiles) {w.byte(tile.pattern);w.byte(tile.palette);}
+            w.byte(static_cast<int>(ptr->covers.size()));
+            for(const auto& cover:ptr->covers) {
+                w.byte(cover.index);
+                for(const auto& q:cover.phases) {
+                    w.byte(q.collision);
+                    for(auto t:q.tiles) {w.byte(t.pattern);w.byte(t.palette);}
+                }
+            }
         }
         w.word(static_cast<int>(z.objects.size()));
         for(const auto& o:z.objects) {
@@ -60,7 +68,7 @@ rom::Bytes pack_map(const Map& map) {
     return std::move(w.data);
 }
 
-std::unique_ptr<Map> unpack_map(const rom::Bytes& bytes) {
+std::unique_ptr<Map> unpack_map(const rom::Bytes& bytes,bool covers) {
     check(bytes.size()<=max_map_payload);
     Reader r{bytes};
     auto map=std::make_unique<Map>();
@@ -84,6 +92,20 @@ std::unique_ptr<Map> unpack_map(const rom::Bytes& bytes) {
             ptr=std::make_unique<Page>();
             r.bytes(ptr->metatiles,rom::metatile_counts[area]-1);r.bytes(ptr->collision);
             for(auto& t:ptr->tiles) {t={r.byte(),r.byte()};check(t.palette<4);}
+            if(!covers)continue;
+            const int count=r.byte();check(count<=192);
+            int last=-1;
+            for(int i=0;i<count;++i) {
+                Cover cover{r.byte()};
+                check(cover.index>last&&cover.index<192);
+                last=cover.index;
+                for(auto& q:cover.phases) {
+                    q.collision=r.byte();
+                    for(auto& t:q.tiles) {t={r.byte(),r.byte()};check(t.palette<4);}
+                }
+                check(cover.phases[1].collision==ptr->collision[cover.index]);
+                ptr->covers.push_back(cover);
+            }
         }
         check(!z.pages[empty_page]);
         for(const auto& m:z.matrices)for(Byte id:m)check(id==empty_page||z.pages[id]!=nullptr);

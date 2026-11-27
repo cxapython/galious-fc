@@ -34,6 +34,8 @@ struct Run {
     int service=-1, chant_index{}, boss_intro{}, boss_age{}, reward{}, key_y{};
     bool arena{}, key_visible{};
     std::vector<Actor> actors;
+    TerrainEdits terrain;
+    int sword_probe_age{}, sword_probe_x{}, sword_probe_y{}, sword_probe_face{};
     std::array<Bolt,8> projectiles{};
     Event event=Event::None;
     std::string_view notice{};
@@ -43,11 +45,12 @@ struct Run {
     auto fields() const {
         return std::tie(tick,mode,hero,selected,here,target,lobby_return,camera,face,timer,hurt,swing,jump_frame,apex,ladder_delay,grounded,
             climbing,previous,hp,inventory,coins,arrows,service,chant_index,boss_intro,boss_age,reward,key_y,arena,key_visible,
-            actors,projectiles,event,notice,notice_ticks);
+            actors,terrain,sword_probe_age,sword_probe_x,sword_probe_y,sword_probe_face,projectiles,event,notice,notice_ticks);
     }
 };
 
 constexpr unsigned great_key(int world) {return 0x22+world;}
+int vitality_capacity(const std::array<uint8_t,16>& inventory);
 unsigned layout_variant(const Map& map,const Run& run);
 void step(const Map& map,Run& run,uint8_t input);
 void announce(Run& run,std::string_view message);

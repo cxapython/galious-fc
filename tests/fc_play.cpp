@@ -1,9 +1,11 @@
 #include "fc_game.hpp"
 #include "rom_import.hpp"
+#include "fc_release_prefix.hpp"
 
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <fstream>
 #include <stdexcept>
 #include <unistd.h>
 
@@ -75,6 +77,8 @@ void doors_test(Map& m) {
     ticks(m,s,1,Down);
     expect(s.mode==Mode::Castle&&s.notice=="GREAT KEY REQUIRED","lock without exact inventory bit");
     s.gain(0x21);ticks(m,s,1);ticks(m,s,1,Down);
+    expect(s.mode==Mode::Castle,"adjacent bit must not unlock the world slot");
+    s.gain(0x22);ticks(m,s,1);ticks(m,s,1,Down);
     expect(s.mode==Mode::Travel&&s.target.world==1,"world slot with Great Key");
     ticks(m,s,transition_ticks);
     expect(s.here==(Location{1,m.regions[1].start}),"door enters decoded world anchor");
@@ -102,7 +106,7 @@ void arena_test(Map& m) {
     door_tile(z,0);
     z.services={{0,0x8000,{0x1a,0,0,0,0}}};
     z.chant[0]=0x80;z.chant[1]=0x40;z.chant_size=2;
-    z.objects={{{544,2,80},0x8000,0x2f,0,0,1,-4}};
+    z.objects={{{604,2,80},0x8000,0x2f,0,0,1,-4}};
     Run s;
     s.mode=Mode::Castle;s.here={1,z.start};
     ticks(m,s,1,Down);ticks(m,s,transition_ticks);
@@ -115,7 +119,7 @@ void arena_test(Map& m) {
     expect(s.reward==boss_reward_ticks&&!s.key_visible,"Boss defeat starts reward delay");
     ticks(m,s,boss_reward_ticks);
     expect(s.key_visible&&!s.has(great_key(1)),"Boss key after exact countdown");
-    ticks(m,s,128,Right);
+    ticks(m,s,64,Right);
     expect(s.has(great_key(1)),"Boss key physically picked up");
 
     auto& five=m.regions[5];
@@ -189,10 +193,182 @@ void opening(const std::filesystem::path& path) {
     expect(a.hero==Hero::Aphrodite&&a.mode==Mode::Castle,"swap hero on native layout");
     std::cout<<"native opening: "<<a.tick<<" ticks across two independently loaded maps; chest, bidirectional seam, ladder, hero swap\n";
 }
+void release_prefix(const std::filesystem::path& path) {
+    using namespace fc_release_prefix;
+    Scratch first,second;
+    const auto a_media=rom::import_media(first.dir,path);
+    const auto b_media=rom::load_media(first.dir);
+    expect(a_media.map&&b_media.map,"prefix needs real cached [f1] map");
+    const auto& m=*a_media.map;
+    Run a,b;
+    int blocked=0,deaths=0;
+    uint32_t death_tick=0;
+    auto add=[&](int count,uint8_t mask) {
+        while(count--) {
+            const auto before=a.here;
+            fc::step(m,a,mask);fc::step(*b_media.map,b,mask);
+            expect(a.fields()==b.fields(),"cold/import vs cache prefix diverged per tick");
+            if((mask&(Left|Right))&&a.mode==Mode::Castle&&a.here==before)++blocked;
+            if(a.mode==Mode::Dead&&a.event==Event::Defeat) {++deaths;death_tick=a.tick;}
+        }
+    };
+    const auto play=[&](const auto& route){for(const auto& h:route)add(h.ticks,h.buttons);};
+    play(opening_chest);
+    expect(a.has(0x3a),"natural opening pickup");
+    play(first_key);
+    expect(a.has(great_key(0))&&a.hp==(std::array<int,2>{16,16}),"native first Great Key and vitality effect");
+    play(world_one_entry);
+    for(int i=0;i<hop_cycles;++i){add(12,Right);add(4,Right|Jump);}
+    play(entry_finish);
+    expect(a.here==(Location{1,m.regions[1].start})&&fc::can_save(a),"first Great Key opens W1 from new game");
+    const auto a_path=first.dir/"checkpoint.fc1",b_path=second.dir/"checkpoint.fc1";
+    const auto read_bytes=[](const auto& file){
+        std::ifstream in(file,std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in),{});
+    };
+    fc::write_save(a_path,fc::checkpoint(a));fc::write_save(b_path,fc::checkpoint(b));
+    const auto save_bytes=read_bytes(a_path);
+    expect(!save_bytes.empty()&&save_bytes==read_bytes(b_path),"deterministic on-disk checkpoint bytes");
+    play(world_one_contact);
+    add(4000,0);
+    expect(deaths==1&&a.mode==Mode::Dead&&a.hp[0]==0,"real W1 contact eventually kills Popolon");
+    add(1,Start);
+    expect(a.mode==Mode::Title,"normal continue path returns to title");
+    const auto x=fc::read_save(a_path), y=fc::read_save(b_path);
+    expect(x&&y,"cold checkpoint wire read");
+    expect(fc::restore(m,a,*x)&&fc::restore(*b_media.map,b,*y),"cold checkpoint restore");
+    expect(a.fields()==b.fields()&&a.here==(Location{1,m.regions[1].start})&&read_bytes(a_path)==save_bytes,
+           "same resumed anchor/state and checkpoint not rewritten on load");
+    add(1,0);add(1,Start);add(menu_ticks,0);add(1,Right);add(1,Jump);add(switch_ticks,0);
+    expect(a.hero==Hero::Aphrodite&&a.mode==Mode::Castle&&a.has(great_key(0)),"after retry change hero with original key intact");
+    add(100,Left);
+    const auto boundary=a.here;
+    add(10,Left);
+    expect(a.here==boundary&&a.mode==Mode::Castle&&blocked>=10,"left geometry blocks held horizontal input");
+    std::cout<<"native prefix: "<<a.tick<<" ticks equal, W1 entered, two initial chests, death at "<<death_tick
+             <<", checkpoint/retry, hero swap, "<<blocked<<" stationary horizontal input ticks; no Boss or ending\n";
+}
+void native_stage_probes(const std::filesystem::path& path) {
+    const auto m=decode(rom::read_image(path));
+    const auto& z=m.regions[5];
+    expect(z.services[4].page==0x25&&z.services[5].page==0x27,"native W5 door selectors");
+    // Staged at the genuine decoded door, not an end-to-end replay.
+    const Anchor gate{304,z.height,80};
+    Run r;r.mode=Mode::Castle;r.here={5,gate};r.lobby_return={5,z.start};
+    r.camera=z.centered_camera(r.here.at.x);
+    expect(z.door_at(layout_variant(m,r),r.here.at)==&z.services[4],"pre-key lobby geometry");
+    ticks(m,r,1,Down);ticks(m,r,transition_ticks);
+    expect(r.here==(Location{5,z.start}),"pre-key W5 door exits lobby instead of no-op");
+    r.here={5,gate};r.lobby_return={5,z.start};r.gain(great_key(5));
+    expect(z.door_at(layout_variant(m,r),r.here.at)==&z.services[5],"key switches to final door");
+    const auto expected_y=r.here.at.y;
+    ticks(m,r,1,Down);ticks(m,r,transition_ticks);
+    expect(r.here==(Location{5,{1152,z.height,expected_y}})&&r.camera==1024&&is_rescue(m,r),
+           "final door sends the player to the real rescue page and retains y");
+    expect(z.page_id(layout_variant(m,r),r.here.at.row,4)==0x2c,"native rescue sector ID");
+    const auto o=std::find_if(z.objects.begin(),z.objects.end(),[](const auto& o){return o.id==0x0f;});
+    expect(o!=z.objects.end()&&o->address==0x9c39&&o->at==(Anchor{1136,z.height,223})&&r.mode!=Mode::Ending,
+           "rescue object is decoded below the entrance; no coordinate bypass");
+    const Anchor wall{1152,z.height,90};
+    const auto* cover=z.cover_at(layout_variant(m,r),wall);
+    expect(cover&&cover->phases[0].collision==0xe8&&cover->phases[1].collision==0xf8&&
+           cover->phases[2].collision==0xf8&&cover->phases[3].collision==0xf8,"four W5 collision phases against ROM trace");
+    const TerrainEdits revealed{{4,cover->index,0x2c,0}};
+    expect(z.collision_at(layout_variant(m,r),wall,revealed)==0xe8&&z.collision_at(layout_variant(m,r),wall)==0xf8,
+           "a destroyed cover reveals solid ROM base; shared map remains unmodified");
+    const auto bg=m.background(5,layout_variant(m,r),z.height,1024,0),
+        edit=m.background(5,layout_variant(m,r),z.height,1024,0,revealed);
+    int changed=0;
+    for(int i=0;i<int(bg.size());++i)if(bg[i]!=edit[i]) {
+        expect(i/width>=32&&i/width<48&&i%width>=128&&i%width<144,"dynamic background confined to the one quadrant");
+        ++changed;
+    }
+    expect(changed,"dynamic renderer uses the edited graphic");
+    // Use input to alter one genuinely breakable quadrant at the rescue
+    // entrance. The equipment bit belongs to this isolated test setup.
+    const Anchor clearable{1199,z.height,70};
+    const auto* q=z.cover_at(layout_variant(m,r),clearable);
+    expect(q&&q->phases[0].collision==0x28,"clearable rescue quadrant");
+    ticks(m,r,23,Right);
+    expect(r.here.at.x==1175,"approach the right edge of W5 $2C entrance");
+    ticks(m,r,1,Attack);ticks(m,r,15);
+    expect(r.terrain.empty(),"default sword does not break the cover");
+    r.gain(1);
+    for(int phase:{2,3,0}) {
+        ticks(m,r,1,Attack);ticks(m,r,15);
+        expect(r.terrain.size()==1&&r.terrain[0]==(TerrainEdit{4,q->index,0x2c,static_cast<rom::Byte>(phase)}),
+               "powered sword advances one cover phase per pulse");
+    }
+    expect(z.collision_at(layout_variant(m,r),clearable,r.terrain)==0x28&&
+           z.collision_at(layout_variant(m,r),clearable)==0xf8,"powered sword opens the local strip without mutating decoded page");
+    std::cout<<"native staged W5: pre-/post-key doors, decoded rescue entrance and four collision phases; not a rescue playthrough\n";
+}
+void native_boss_entries(const std::filesystem::path& path) {
+    const auto m=decode(rom::read_image(path));
+    constexpr int seeds[]{0,20,140,160,140,128};
+    for(int w=1;w<=5;++w) {
+        const auto& z=m.regions[w];
+        Run r;r.mode=Mode::Castle;r.here={w,z.arena_lobby};r.camera=z.centered_camera(r.here.at.x);
+        r.lobby_return={w,z.start};
+        for(int i=0;i<w;++i)r.gain(great_key(i));
+        const int cap=vitality_capacity(r.inventory);
+        r.hp={cap,cap};
+        // A wrong first command must not activate the arena. Deliberately
+        // test on the decoded level, but do not claim we reached it from Title.
+        constexpr std::pair<uint8_t,uint8_t> keys[]{{0x80,Jump},{0x40,Attack},{0x10,Start},
+                                                   {0x08,Up},{0x04,Down},{0x02,Left},{0x01,Right}};
+        const uint8_t wrong=z.chant[0]!=0x40?Attack:Jump;
+        ticks(m,r,1,wrong);
+        expect(!r.arena&&!r.chant_index,"wrong chant input leaves real lobby inactive");
+        for(int i=0;i<z.chant_size;++i) {
+            uint8_t button=0;
+            for(const auto [nes,port]:keys)if(z.chant[i]&nes)button|=port;
+            ticks(m,r,1);ticks(m,r,1,button);
+        }
+        expect(r.mode==Mode::Travel&&r.arena&&r.boss_intro==192,"decoded chant enters appended arena");
+        expect(r.target.at==(Anchor{512+r.here.at.x%256,z.height,r.here.at.y}),"arena switch only changes high X byte");
+        ticks(m,r,transition_ticks+191);
+        expect(r.boss_intro==1&&r.camera==512,"boss still in original-map intro");
+        ticks(m,r,1);
+        const auto actor=[&] {
+            const auto it=std::find_if(r.actors.begin(),r.actors.end(),[&](const auto& a){return is_boss(w,z.objects[a.record].id);});
+            expect(it!=r.actors.end(),"boss is loaded from real object stream");
+            return *it;
+        };
+        const auto first=actor();
+        const auto& object=z.objects[first.record];
+        expect(r.boss_intro==0&&r.boss_age==1&&first.hp==seeds[w]&&object.at.row==z.height,"decoded Boss HP at activation");
+        ticks(m,r,32);
+        const auto later=actor();
+        expect(later.age==33&&(later.x!=first.x||later.y!=first.y),"boss updates on actual map geometry");
+        std::cout<<"staged native W"<<w<<" boss object "<<object.id<<" HP "<<first.hp
+                 <<"; wrong chant, intro, and active motion\n";
+        if(w==1) {
+            uint32_t defeated=0,rewarded=0;
+            for(int i=0;i<1600&&!r.has(great_key(w))&&r.mode==Mode::Castle;++i) {
+                ticks(m,r,1,i%14==0?Attack:0);
+                if(r.event==Event::Defeat)defeated=r.tick;
+                if(r.event==Event::Chime&&r.key_visible)rewarded=r.tick;
+            }
+            expect(defeated&&rewarded-defeated==boss_reward_ticks&&r.has(great_key(w)),
+                   "staged real W1 fight and physical Great Key pickup");
+            ticks(m,r,transition_ticks);
+            expect(r.here==(Location{w,z.start}),"staged W1 exit returns to saved outside position");
+            std::cout<<"staged W1 defeated; reward after "<<rewarded-defeated<<" ticks, pickup and return\n";
+        }
+    }
+}
+
 }
 int main(int argc,char** argv) {
     try {
-        if(argc==3&&std::string_view(argv[1])=="opening") {opening(argv[2]);return 0;}
+        if(argc==3) {
+            const std::string_view name=argv[1];
+            if(name=="opening") {opening(argv[2]);return 0;}
+            if(name=="release-prefix") {release_prefix(argv[2]);return 0;}
+            if(name=="stage-probes") {native_stage_probes(argv[2]);return 0;}
+            if(name=="boss-entries") {native_boss_entries(argv[2]);return 0;}
+        }
         expect(argc==2,"usage: galious_fc_play_test [ladder|doors|actors|arena|save|cache|opening ROM]");
         auto m=fixture();const std::string_view name=argv[1];
         if(name=="ladder")ladder_test(*m);
