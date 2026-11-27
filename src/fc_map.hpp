@@ -44,6 +44,14 @@ struct Service {
     std::array<rom::Byte,5> parameters{};
     std::array<int,2> prices{};
 };
+struct Lift {
+    // B6:$905C stores a sprite center (raw screen y), not a hero foot point.
+    Anchor at;
+    bool vertical{}, reverse{};
+    std::array<int,2> ends{}; // positive/negative limit, in x or linear row pixels
+};
+constexpr int lift_row_origin=56, lift_row_span=184, lift_foot_offset=5;
+constexpr int lift_ordinate(int row,int y) {return row*lift_row_span+y-lift_row_origin;}
 struct Region {
     int width{}, height{}; // matrix size; boss row uses index == height
     Anchor start, arena_lobby, return_to_castle;
@@ -53,6 +61,8 @@ struct Region {
     std::array<rom::Bytes,4> matrices;
     std::array<std::unique_ptr<Page>,256> pages;
     std::vector<Object> objects;
+    std::vector<std::array<rom::Byte,2>> lift_slots; // indexed by coarse camera X; IDs are 1-based
+
     std::vector<Service> services;
     std::vector<std::array<rom::Byte,4>> row_palettes;
     std::vector<bool> animated_rows;
@@ -68,6 +78,7 @@ struct Region {
 using AreaPixels=std::array<rom::Byte,page_width*page_height>;
 struct Map {
     std::array<Region,6> regions;
+    std::vector<Lift> lift_records;
     std::array<std::array<rom::Byte,4>,256> palettes{};
     std::array<rom::Byte,12> castle_torches{};
     std::array<rom::Byte,4> arena_palette{};
@@ -77,6 +88,6 @@ struct Map {
 // Static extraction only; caller supplies the Image returned by rom::read_image.
 Map decode(const rom::Image& image);
 rom::Bytes pack_map(const Map& map);
-std::unique_ptr<Map> unpack_map(const rom::Bytes& bytes,bool covers=true);
+std::unique_ptr<Map> unpack_map(const rom::Bytes& bytes,bool covers=true,bool lifts=true);
 constexpr std::size_t max_map_payload = 2*1024*1024;
 } // namespace galious::fc

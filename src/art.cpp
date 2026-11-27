@@ -498,6 +498,10 @@ void draw_fc(Canvas& c,const fc::Map& map,const fc::Run& s,const rom::Art* art) 
     const auto w=s.here.world;
     const auto bg=map.background(w,fc::layout_variant(map,s),s.here.at.row,s.camera,s.tick,s.terrain);
     std::transform(bg.begin(),bg.end(),c.begin()+fc::hud_height*width,rom::rgb);
+    for(const auto& lift:s.lifts)if(lift.id&&lift.at.row==s.here.at.row) {
+        const int x=lift.at.x-s.camera,y=lift.at.y-fc::lift_foot_offset;
+        fill(c,{x-16,y,32,2},gold);fill(c,{x-16,y+2,32,4},amber);
+    }
     const auto& records=map.regions[w].objects;
     for(const auto& actor:s.actors) {
         const auto& o=records[actor.record];

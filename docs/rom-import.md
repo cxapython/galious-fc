@@ -25,4 +25,4 @@ open /Applications/GaliousFC.app --args --rom "$ROM"
 
 ## 原生地图开发构建
 
-仍用同一 `[f1]` ROM；开发构建写入 `GFMEDIA3`，包含原生布局及可变覆盖层。`GFMEDIA1` 仍用 Demo 地图；`GFMEDIA2` 可读为原生静态布局，重新导入才会启用覆盖层变化。原生地图和旧 Demo 存档分开（`checkpoint.fc1`／`checkpoint.g3`），详见 [FC 地图运行说明](fc-map-runtime.md)。
+仍用同一 `[f1]` ROM；开发构建写入 `GFMEDIA4`，包含原生布局、可变覆盖层及移动平台记录。`GFMEDIA3` 仍可读，但需重导入才会启用移动平台。`GFMEDIA1` 仍用 Demo 地图；`GFMEDIA2` 可读为原生静态布局，重新导入才会启用覆盖层变化。原生地图和旧 Demo 存档分开（`checkpoint.fc1`／`checkpoint.g3`），详见 [FC 地图运行说明](fc-map-runtime.md)。

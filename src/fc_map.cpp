@@ -136,6 +136,14 @@ int Region::centered_camera(int x) const {return std::clamp(x-page_width/2,0,std
 
 Map decode(const rom::Image& image) {
     Map output;
+    const auto* table=image.at(6,0x905c,10*9); // ten records referenced by $900C–$905B
+    for(int i=0;i<10;++i) {
+        const auto* p=table+9*i;
+        const bool vertical=(p[0]&1)!=0;
+        const auto ordinal=[vertical](int hi,int lo) {return vertical?lift_ordinate(hi,lo):hi*256+lo;};
+        output.lift_records.push_back({{p[1]*256+p[2],p[3],p[4]},vertical,(p[0]&2)!=0,
+                                       {ordinal(p[5],p[6]),ordinal(p[7],p[8])}});
+    }
     const auto castle=rom::graphics_set(image,0);
     const int palette=word(image,7,0xcf41);
     // $CE5F selects a row palette. Only referenced slots are materialized.
@@ -153,6 +161,16 @@ Map decode(const rom::Image& image) {
         const int color=word(image,6,d+14),entry=word(image,6,d+16);
         z.width=byte(image,6,index);z.height=byte(image,6,index+1);
         require(z.width>0&&z.width<=16&&z.height>0&&z.height<=16&&z.width*z.height<256,"bad FC map dimensions");
+        if(w!=1&&w!=5) {
+            const int slots=word(image,6,0x9000+2*w);
+            const int bound=w==0?0x902c:w==4?0x905c:word(image,6,0x9000+2*(w+1));
+            require(slots>=0x900c&&slots<bound&&bound<=0x905c,"bad FC lift slot span");
+            for(int x=0;x<z.width&&slots+2*x+1<bound;++x) {
+                const auto* p=image.at(6,slots+2*x,2);
+                require(p[0]<=output.lift_records.size()&&p[1]<=output.lift_records.size(),"bad FC lift record ID");
+                z.lift_slots.push_back({p[0],p[1]});
+            }
+        }
         require(attrs-definitions==16*rom::metatile_counts[w],"bad FC metatile table span");
         const auto* data=image.at(6,entry,w?8:6);
         z.start={data[1]+256*data[2],data[5],data[4]+hud_height};

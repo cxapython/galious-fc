@@ -7,7 +7,14 @@ namespace {
 constexpr char save_tag[]="GFNATIVE1\n";
 constexpr std::size_t save_size=29;
 }
-bool can_save(const Run& s) {return (s.mode==Mode::Castle&&!s.arena&&s.service<0&&s.lobby_return.world==0)||s.mode==Mode::Ending;}
+bool can_save(const Run& s) {
+    if(s.mode==Mode::Ending)return true;
+    if(s.mode!=Mode::Castle||s.arena||s.gate_ticks||s.service>=0||s.lobby_return.world||s.here.at.y<hud_height)return false;
+    // A checkpoint restores static geometry and reinitializes lift phases.
+    return std::none_of(s.lifts.begin(),s.lifts.end(),[&](const MovingLift& lift) {
+        return lift.id&&lift.at.row==s.here.at.row&&lift.at.y-lift_foot_offset==s.here.at.y&&std::abs(lift.at.x-s.here.at.x)<20;
+    });
+}
 Save checkpoint(const Run& s) {return {s.here,s.hero,s.hp,s.inventory,s.coins,s.arrows,s.mode==Mode::Ending};}
 bool restore(const Map& m,Run& s,const Save& data) {
     const auto [world,at]=data.location;

@@ -17,7 +17,7 @@ inline constexpr Hold world_one_entry[]{
     // Repeated short hops through the lower castle passage.
     {4,Left},{4,Left|Jump},{4,Left},{136,Left|Jump},{8,Left},{12,Left|Jump},
     {12,Left},{128,Left|Jump},{16,Left},{8,Left|Jump},{8,Left},{112,Left|Jump},
-    {8,Right},{8,Jump},{8,Down},{8,Jump},{8,Up},{4,Right},
+    {3,Right},{5,0},{8,Jump},{8,Down},{8,Jump},{8,Up},{4,Right},
     {4,Left|Jump},{8,Up},{8,Right},{8,Up},{20,Right},{4,Left},
     {8,0},{16,Right},{4,Right|Jump},{12,Right},{4,Right|Jump},{12,Right},
     {4,Right|Jump},{44,Right},{4,Right|Jump},

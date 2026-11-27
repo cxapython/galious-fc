@@ -1,4 +1,4 @@
-#include "fc_game.hpp"
+#include "fc_motion.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -15,18 +15,31 @@ bool bit7(rom::Byte value) {return value&0x80;}
 rom::Byte probe(const Map& m,const Run& s,int dx,int dy) {
     return zone(m,s).collision_at(layout_variant(m,s),pos(s,dx,dy),s.terrain);
 }
+rom::Byte airborne_probe(const Map& m,const Run& s,int dx,int dy) {
+    // B5:$8727/$87DE use B7:$CD19 for head/side samples above the
+    // playfield; it returns classification $28, not a global ceiling.
+    return s.here.at.y+dy<hud_height?0x28:probe(m,s,dx,dy);
+}
 bool exists(const Map& m,const Run& s,Anchor a) {
     return a.x>=0&&zone(m,s).page_at(layout_variant(m,s),a.row,a.x/page_width);
 }
+bool lift_at_foot(const MovingLift& lift,Anchor p) {
+    // B5:$810D–$8126: |lift_x-player_x| < $14 and snap to raw Y-$35
+    // (our foot Y includes the $30 HUD offset).
+    return lift.id&&lift.at.row==p.row&&lift.at.y-lift_foot_offset==p.y&&std::abs(lift.at.x-p.x)<20;
+}
 bool stand(const Map& m,const Run& s) {
+    if(s.here.at.y<hud_height)return false;
+    for(const auto& lift:s.lifts)if(lift_at_foot(lift,s.here.at))return true;
     if(s.here.at.y>=240&&exists(m,s,{s.here.at.x,s.here.at.row+1,hud_height}))return false;
     return bit7(probe(m,s,-6,0)|probe(m,s,6,0));
 }
 void clear_terrain(Run& s) {s.terrain.clear();s.sword_probe_age=0;}
 void local_reset(Run& s) {
     clear_terrain(s);
-    s.actors.clear();s.projectiles={};s.hurt=0;s.swing=0;s.service=-1;
+    s.lifts={};s.actors.clear();s.projectiles={};s.hurt=0;s.swing=0;s.service=-1;
     s.grounded=false;s.climbing=false;s.ladder_delay=0;s.jump_frame=-1;s.apex=-1;
+    s.gate_contact=0;s.gate_ticks=0;s.gate_dir=0;
 }
 void arrive(const Map& m,Run& s) {
     s.here=s.target;
@@ -53,10 +66,22 @@ void damage(Run& s,int amount) {
     if(!hp) {s.mode=Mode::Dead;s.timer=40;s.event=Event::Defeat;}
 }
 void walk(const Map& m, Run& s, int dx) {
-    if(!dx)return;
+    if(!dx){s.gate_contact=0;return;}
     s.face=dx;
     const int edge=dx*6+dx;
-    if(!exists(m,s,pos(s,dx))||bit7(probe(m,s,edge,-20)|probe(m,s,edge,-1)))return;
+    if(!exists(m,s,pos(s,dx))) {s.gate_contact=0;return;}
+    const auto wall=rom::Byte(airborne_probe(m,s,edge,-20)|airborne_probe(m,s,edge,-1));
+    if(!s.gate_ticks&&bit7(wall)) {
+        if(!s.grounded||!can_pass_gate(s,wall))s.gate_contact=0;
+        else {
+            if(s.gate_dir!=dx)s.gate_contact=0;
+            s.gate_dir=dx;
+            // B5:$86C7–8720: $6F counts contact, then loads $74=$40.
+            if(++s.gate_contact==60){s.gate_ticks=64;s.gate_contact=0;s.event=Event::Door;}
+        }
+        return;
+    }
+    s.gate_contact=0;
     s.here.at.x+=dx;
 }
 // B5:$839E–8410 advances a ladder by one pixel and wraps the vertical operand.
@@ -86,8 +111,47 @@ bool climb(const Map& m,Run& s,int dy) {
     }
     s.climbing=true;s.grounded=false;s.jump_frame=-1;return true;
 }
+void update_lifts(const Map& m,Run& s) {
+    const auto& slots=zone(m,s).lift_slots;
+    const auto coarse=static_cast<std::size_t>(s.camera/page_width);
+    const auto ids=!s.arena&&coarse<slots.size()?slots[coarse]:std::array<rom::Byte,2>{};
+    bool carried=false;
+    for(std::size_t i=0;i<ids.size();++i) {
+        auto& lift=s.lifts[i];
+        if(!ids[i]) {lift={};continue;}
+        const auto& def=m.lift_records[ids[i]-1];
+        if(ids[i]!=lift.id) {lift={ids[i],def.reverse?-1:1,def.at};continue;}
+        const bool boarding=!carried&&!s.climbing&&s.jump_frame<0&&lift_at_foot(lift,s.here.at);
+        const auto old=lift.at;
+        if(def.vertical) {
+            const int v=lift_ordinate(old.row,old.y)+lift.direction;
+            lift.at.row=v/lift_row_span;lift.at.y=lift_row_origin+v%lift_row_span;
+        } else lift.at.x+=lift.direction;
+        const int where=def.vertical?lift_ordinate(lift.at.row,lift.at.y):lift.at.x;
+        if(where==def.ends[lift.direction<0])lift.direction=-lift.direction;
+        if(boarding) {
+            Anchor next=s.here.at;
+            next.x+=lift.at.x-old.x;next.row=lift.at.row;next.y=lift.at.y-lift_foot_offset;
+            if(exists(m,s,next)) {
+                if(next.row!=old.row)row_cut(m,s,next);
+                else s.here.at=next;
+                carried=true;
+            }
+        }
+    }
+}
 void move(const Map& m,Run& s,uint8_t buttons,uint8_t pressed) {
+    update_lifts(m,s);
+    if(s.gate_ticks) {
+        // B6:$AECE–AEED: only counts $2F…$10 force horizontal input;
+        // the final decrement to zero releases the original buttons.
+        if(--s.gate_ticks) {
+            buttons=(s.gate_ticks>=16&&s.gate_ticks<48)?(s.gate_dir>0?Right:Left):0;
+            pressed=0;
+        }
+    }
     const int dx=!!(buttons&Right)-!!(buttons&Left), dy=!!(buttons&Down)-!!(buttons&Up);
+    if(!dx||s.climbing)s.gate_contact=0;
     if(s.climbing) {
         const bool in_ladder=(probe(m,s,-2,-2)|probe(m,s,2,-2))==8;
         if(s.ladder_delay) {
@@ -108,7 +172,7 @@ void move(const Map& m,Run& s,uint8_t buttons,uint8_t pressed) {
         }
     }
     if(dx)walk(m,s,dx);
-    if((pressed&Jump)&&stand(m,s)&&!bit7(probe(m,s,0,-21))) {s.jump_frame=0;s.apex=-1;s.event=Event::Jumped;}
+    if((pressed&Jump)&&stand(m,s)&&!bit7(airborne_probe(m,s,0,-21))) {s.jump_frame=0;s.apex=-1;s.event=Event::Jumped;}
     int fall=stand(m,s)?0:2;
     if(s.jump_frame>=0) {
         const bool pop=s.hero==Hero::Popolon;
@@ -123,7 +187,7 @@ void move(const Map& m,Run& s,uint8_t buttons,uint8_t pressed) {
     }
     for(int i=0;i<std::abs(fall);++i) {
         if(fall<0) {
-            if(bit7(probe(m,s,-6,-21)|probe(m,s,6,-21))) {s.jump_frame=-1;break;}
+            if(bit7(airborne_probe(m,s,-6,-21)|airborne_probe(m,s,6,-21))) {s.jump_frame=-1;break;}
             --s.here.at.y;
         } else {
             if(s.here.at.y>=239) {
@@ -373,12 +437,25 @@ void service(Run& s,const Service& d,uint8_t pressed) {
 }
 }
 
+void preview_motion(const Map& m,Run& s,uint8_t input) {
+    const uint8_t pressed=input&~s.previous;
+    s.previous=input;
+    move(m,s,input,pressed);
+}
+
 int vitality_capacity(const std::array<uint8_t,16>& inventory) {
     // All six Great Key bits occupy the low six bits of the same byte.
     constexpr auto base=great_key(0)/8;
     int capacity=max_hp;
     for(unsigned w=0;w<=5;++w)if(inventory[base]&(0x80>>(great_key(w)%8)))capacity+=8;
     return std::min(capacity,0x30); // B7:$E587 CMP #$31
+}
+bool can_pass_gate(const Run& s,rom::Byte collision) {
+    // B5:$86D3–86F3 / $8723–$8726. Doors need Popolon for E1;
+    // E2 needs the corresponding item only for Popolon/W2 or Aphrodite/W3.
+    if(collision==0xe1)return s.hero==Hero::Popolon;
+    if(collision!=0xe2)return false;
+    return s.hero==Hero::Popolon?s.here.world!=2||s.has(0x0e):s.here.world!=3||s.has(0x0d);
 }
 bool is_boss(int world,int object) {return world>=1&&world<=5&&object==boss_ids[world];}
 bool is_rescue(const Map& m,const Run& s) {
@@ -437,6 +514,8 @@ void step(const Map& m,Run& s,uint8_t buttons) {
         default: break;
     }
     const auto& z=zone(m,s);
+    if(s.gate_ticks==1)s.gate_ticks=0;
+    else if(s.gate_ticks) {move(m,s,buttons,pressed);if(s.mode==Mode::Castle)act(m,s,0);return;}
     if(s.service>=0) {service(s,z.services[s.service],pressed);return;}
     if(pressed&Start) {s.selected=s.hero;s.mode=Mode::SelectOpening;s.timer=menu_ticks;return;}
     if(s.here.world>0&&s.here.at.row==z.height&&s.here.at.x/page_width==1&&!s.arena&&!s.has(great_key(s.here.world))) {

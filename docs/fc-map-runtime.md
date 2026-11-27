@@ -64,3 +64,29 @@ ctest --test-dir build --output-on-failure -V
 在两个 CTest 进程重跑，分别 **20/20**，原生前段与分段输出一致。`verify_fc_map.mjs` 再对照三帧原版背景，各 **49,152/49,152** 调色索引一致。Cocoa 1×、Retina 4×、全屏 8× 探针读回 RGB 全相等。原路径 ROM 操作前后 SHA-256 都是 `4654fdacbdafdcc431d29d0c1ee64889c6dc5d2edc576c892eee32c206d13b9a`。
 
 本机证据：`/tmp/galious-fc-stage3/ctest-{a,b}.log`、`native-{a,b}.txt`、`rom-runtime.jsonl`、`rom-map.jsonl`、`rom-after.sha`、`final-pixels/`。`tools/verify_fc_runtime.mjs` 使用本机提供的外部 JSNES 做隔离原版观察，未把隔离调用当成原版完整游玩。完整道具、副武器、其余四战、救援通路，以及三件套正式构建与本轮安装验收均仍待完成。
+
+## 第四阶段 · 实际输入路线（2026-11-28）
+
+**0.5.0 发布门槛仍未通过；没有升版，也没有生成 DMG 或 IPA。**
+
+`galious_fc_route_solver` 从解码后的矩阵、门探针、梯和碰撞象限构建 4 px 连通图，反向 BFS 给目标距离；按楼层和入口拆段，再用共享移动逻辑做有上限的局部按键搜索。升降台先按相位求等待时间，避免全图枚举。粗图把空中运动近似为连通，因此某段搜不到输入不等于原版没有通路。落盘的带子只有按键、写档和标题继续；不用坐标、HP、库存注入。验证分别从刚解码和冷加载缓存的地图开启新游戏，每 tick 比较完整核心状态并比较实际写出的存档字节。
+
+| 路段 | 新档连续冻结带 `tests/fc_w2_return.inputs` |
+|---|---:|
+| 开箱取得 `$22`、死亡后读档、换人、边界 | `$22` tick 523；1 次死亡、1 次保存、1 次继续重试、全带 3 次换人 |
+| W1：`$1A` 下层门、实际赚币买 `$01`、战后返城 | 入场 1,816；击败 15,346；拾 `$23` 15,692；返城 19,166 |
+| W2：城堡 `$31` 升降台、`$2E` 城堡入口；W2 本区落在 `$0F` | 入场 23,963；击败 26,767；拾 `$24` 27,113；返城 28,524 |
+
+冻结带 SHA-256 `5179a65c507ad520d9114d9f8bf0bbdd5c571d41d0f66106347caa45927464c0`，两份原生核心 **28,524 tick 全等**。含 392 tick 按方向位置不动（包含墙/门等待，非 392 次边界碰撞）和 66 次覆盖层推进。继续实际输入回放至 **33,128 tick**（两次独立验证，逐 tick 相等），已走到城堡 `$0F` 下层 `(2502,row 3,y 224)`；W3 入口在同页 `y=80`，尚未穿过中间覆盖层。W3、W4、W5 在对应解码竞技场分别击败并拾钥匙；这些样本从门厅独立开始，**不计入新档连续回放**。W5 只到 `$2C` 门后锚点，不算救援或结局。未完成全部道具效果与原版 AI 对齐。
+
+```sh
+cmake -S . -B build -DGALIOUS_TEST_ROM="$ROM"
+make -C build -j8
+ctest --test-dir build --output-on-failure -V
+# 用尚不存在的目录；这个冻结带将打印 release gate=incomplete 并返回 1。
+build/galious_fc_route_solver "$ROM" /tmp/galious-verify-w2 tests/fc_w2_return.inputs
+# 复放并校验前段后再追加输入，无需从头重新搜索。
+build/galious_fc_route_solver "$ROM" /tmp/galious-resume-w3 --resume castle-to-w3 tests/fc_w2_return.inputs
+```
+
+本轮两次 CTest **23/23**，含 `native_fc_two_worlds`、`native_fc_lift` 与 `native_fc_special_gate`。Cocoa 1×、Retina 4×、全屏 8× RGB 逐像素比对通过；外部解码/背景复核三帧各 49,152 个索引一致。日志：`/tmp/galious-stage4-w3-verify{,-b}.log`、`/tmp/galious-stage4-w3doorc-output/prefix.inputs`、`/tmp/galious-stage4-final-ctest-{a,b}.log`、`/tmp/galious-stage4-final-original.jsonl`、`/tmp/galious-stage4-final-map.jsonl`、`/tmp/galious-stage4-final-boss{3,5}.log`、`/tmp/galious-stage4-final-boss4-staged.log`；像素证据在 `/tmp/galious-stage4-pixels/`。原路径 ROM 前后 SHA-256 不变。原生新导入生成 `GFMEDIA4`；保留之前缓存读取、iOS 本机内置构建方式和常规包资源隔离。

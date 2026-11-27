@@ -64,11 +64,20 @@ rom::Bytes pack_map(const Map& map) {
         w.bytes(z.animated_palettes);
         for(const auto& p:z.patterns)w.bytes(p);
     }
+    w.byte(static_cast<int>(map.lift_records.size()));
+    for(const auto& d:map.lift_records) {
+        w.anchor(d.at);w.byte(d.vertical|(d.reverse<<1));
+        for(int endpoint:d.ends)w.word(endpoint);
+    }
+    for(const auto& z:map.regions) {
+        w.byte(static_cast<int>(z.lift_slots.size()));
+        for(const auto& ids:z.lift_slots)w.bytes(ids);
+    }
     check(w.data.size()<=max_map_payload);
     return std::move(w.data);
 }
 
-std::unique_ptr<Map> unpack_map(const rom::Bytes& bytes,bool covers) {
+std::unique_ptr<Map> unpack_map(const rom::Bytes& bytes,bool covers,bool lifts) {
     check(bytes.size()<=max_map_payload);
     Reader r{bytes};
     auto map=std::make_unique<Map>();
@@ -131,6 +140,24 @@ std::unique_ptr<Map> unpack_map(const rom::Bytes& bytes,bool covers) {
         }
         r.bytes(z.animated_palettes);
         for(auto& pattern:z.patterns)r.bytes(pattern,3);
+    }
+    if(lifts) {
+        const int count=r.byte();check(count<=10);
+        for(int i=0;i<count;++i) {
+            const auto at=r.anchor();const int flags=r.byte(),far=r.word(),near=r.word();
+            const bool vertical=(flags&1)!=0;
+            const int start=vertical?lift_ordinate(at.row,at.y):at.x;
+            const int limit=vertical?16*lift_row_span:16*page_width;
+            check(flags<4&&at.x<16*page_width&&at.row<16&&at.y>=lift_row_origin&&at.y<240&&((flags&2)?near<=start:start<=far)&&near<far&&far<limit);
+            map->lift_records.push_back({at,vertical,(flags&2)!=0,{far,near}});
+        }
+        for(auto& z:map->regions) {
+            const int count=r.byte();check(count<=z.width);
+            for(int i=0;i<count;++i) {
+                std::array<rom::Byte,2> ids{};r.bytes(ids,static_cast<int>(map->lift_records.size()));
+                z.lift_slots.push_back(ids);
+            }
+        }
     }
     check(r.i==bytes.size());
     return map;

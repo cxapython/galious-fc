@@ -1,6 +1,7 @@
 #include "fc_game.hpp"
 #include "rom_import.hpp"
 #include "fc_release_prefix.hpp"
+#include "fc_route_replay.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -303,6 +304,77 @@ void native_stage_probes(const std::filesystem::path& path) {
            z.collision_at(layout_variant(m,r),clearable)==0xf8,"powered sword opens the local strip without mutating decoded page");
     std::cout<<"native staged W5: pre-/post-key doors, decoded rescue entrance and four collision phases; not a rescue playthrough\n";
 }
+void native_two_worlds(const std::filesystem::path& path,const std::filesystem::path& tape) {
+    Scratch tmp;
+    const auto a=rom::import_media(tmp.dir,path);
+    const auto b=rom::load_media(tmp.dir);
+    expect(a.map&&b.map,"native replay needs independent maps");
+    const auto r=route::verify(*a.map,*b.map,route::read(tape),tmp.dir);
+    expect(r.run.tick==28524&&r.run.mode==Mode::Castle&&r.run.here==(Location{0,{384,3,80}}),"prefix stops at native W2 castle return");
+    expect(r.gained[0]&&r.returned[1]&&r.returned[2]&&r.defeats[1]&&r.defeats[2]&&r.gained[1]&&r.gained[2],
+           "W1 and W2 entered, beaten, rewards collected, then returned to castle");
+    expect(r.run.has(1)&&r.changes>=3&&r.retries==1&&r.saves==1&&r.loads==1&&r.deaths==1&&r.blocked&&r.terrain_hits,
+           "sword purchase, overlays, wall, hero swaps, death and disk continue all replay");
+    expect(!route::complete(r),"two-world tape must never satisfy the five-world gate");
+    route::print_report(r);
+}
+void native_lift(const std::filesystem::path& path) {
+    Scratch tmp;
+    const auto cold=rom::import_media(tmp.dir,path);
+    const auto restored=rom::load_media(tmp.dir);
+    expect(cold.map&&restored.map,"native lift requires cold and cached maps");
+    const auto& a=*cold.map;
+    const auto& b=*restored.map;
+    const auto& z=a.regions[0];
+    expect(a.lift_records.size()==10&&z.lift_slots.at(2)==(std::array<rom::Byte,2>{1,2}),
+           "B6:$9000/$905C records and camera slots");
+    Run x,y;
+    x.mode=Mode::Castle;x.here={0,{640,4,131}};x.camera=2*page_width;
+    y=x;
+    for(int i=0;i<=16;++i) {
+        fc::step(a,x,0);fc::step(b,y,0);
+        expect(x.fields()==y.fields(),"lift trajectory changed in the cached map");
+        expect(x.lifts[0].at==(Anchor{640,4,136+i})&&x.lifts[1].at==(Anchor{560+i,6,184}),
+               "B5:$8EFF 16-tick lift trace");
+        expect(x.here.at==(Anchor{640,4,131+i})&&x.grounded&&!can_save(x),"rider stays attached; no unstable checkpoint");
+    }
+    ticks(a,x,1,Jump);
+    expect(x.jump_frame>=0,"jump releases lift contact");
+    ticks(a,x,5,Jump);
+    expect(x.here.at.y<x.lifts[0].at.y-lift_foot_offset,"feet leave lift surface under normal jump input");
+    std::cout<<"native castle lifts: two ROM records move 16 px, rider snaps and can jump, cold/cache trajectories match\n";
+}
+void native_special_gate(const std::filesystem::path& path) {
+    const auto m=decode(rom::read_image(path));
+    const auto& z=m.regions[2];
+    const Anchor wall{2031,1,160};
+    expect(z.collision_at(0,wall)==0xe2,"W2 entrance-side barrier is an actual $E2 quadrant");
+    Run a;
+    a.here={2,{2038,1,176}};a.mode=Mode::Castle;a.grounded=true;
+    a.camera=z.centered_camera(a.here.at.x);
+    ticks(m,a,128,Left);
+    expect(a.here.at.x==2038&&!a.gate_ticks,"Popolon without $0E cannot cross W2 gate");
+    a.hero=Hero::Aphrodite;
+    ticks(m,a,40,Left);ticks(m,a,1);ticks(m,a,59,Left);
+    expect(a.here.at.x==2038&&a.gate_contact==59&&!a.gate_ticks,"release resets gate contact count");
+    ticks(m,a,1,Left);
+    expect(a.gate_ticks==64&&a.here.at.x==2038&&!can_save(a),"gate starts the original $40 countdown");
+    ticks(m,a,16,Right);
+    expect(a.here.at.x==2038,"first 16 gate frames are stationary");
+    ticks(m,a,32,Right);
+    expect(a.here.at.x==2006,"next 32 frames force left even when right is held");
+    ticks(m,a,15,Right);
+    expect(a.gate_ticks==1&&a.here.at.x==2006,"15 trailing ticks still override input");
+    ticks(m,a,1,Right);
+    expect(!a.gate_ticks&&a.here.at.x==2007&&can_save(a),"final tick releases requested input on other side");
+    expect(z.collision_at(0,wall)==0xe2,"crossing never rewrites shared ROM-derived geometry");
+    a.here.world=3;
+    expect(!can_pass_gate(a,0xe2)&&!can_pass_gate(a,0xe1),"W3 Aphrodite requires $0D for E2 and cannot pass E1");
+    a.gain(0x0d);
+    expect(can_pass_gate(a,0xe2),"W3 gate recognizes its decoded item bit");
+    std::cout<<"native W2 E2 barrier: restrictions, 60 holds, 16+32+16 forced crossing ticks\n";
+}
+
 void native_boss_entries(const std::filesystem::path& path) {
     const auto m=decode(rom::read_image(path));
     constexpr int seeds[]{0,20,140,160,140,128};
@@ -362,11 +434,14 @@ void native_boss_entries(const std::filesystem::path& path) {
 }
 int main(int argc,char** argv) {
     try {
+        if(argc==4&&std::string_view(argv[1])=="two-worlds") {native_two_worlds(argv[2],argv[3]);return 0;}
         if(argc==3) {
             const std::string_view name=argv[1];
             if(name=="opening") {opening(argv[2]);return 0;}
             if(name=="release-prefix") {release_prefix(argv[2]);return 0;}
             if(name=="stage-probes") {native_stage_probes(argv[2]);return 0;}
+            if(name=="lift") {native_lift(argv[2]);return 0;}
+            if(name=="special-gate") {native_special_gate(argv[2]);return 0;}
             if(name=="boss-entries") {native_boss_entries(argv[2]);return 0;}
         }
         expect(argc==2,"usage: galious_fc_play_test [ladder|doors|actors|arena|save|cache|opening ROM]");

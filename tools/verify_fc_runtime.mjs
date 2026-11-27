@@ -85,3 +85,45 @@ for(let world=1;world<=5;++world) {
     equal(anchor,[0x285,y+48,512],`W${world} arena switch leaves local X/Y intact`);
     console.log(JSON.stringify({probe:'boss anchor $E6EB',world,anchor}));
 }
+
+// B5:$86C7 starts the original forced E1/E2 traversal. Map the
+// gameplay switchable bank before isolated probes; restore afterwards.
+const savedBank=m.slice(0x8000,0xc000);
+for(let i=0;i<0x4000;++i)m[0x8000+i]=rom[16+5*0x4000+i];
+for(const [world,hero,collision,id,expected] of [
+    [0,0,0xe1,null,64], [0,1,0xe1,null,0], [2,0,0xe2,null,0], [2,0,0xe2,0x0e,64],
+    [2,1,0xe2,null,64], [3,1,0xe2,null,0], [3,1,0xe2,0x0d,64], [3,0,0xe2,null,64],
+]) {
+    items(id);m[0x27]=world;m[0xb7]=hero;m[0xbd]=collision;m[0x6f]=m[0x74]=m[0x2f]=0;
+    m[0xf4]=1;m[0xb8]=0;
+    for(let i=0;i<60;++i) {
+        call(0x86c7);
+        if(i<59)equal(m[0x74],0,'cannot start E1/E2 traversal early');
+    }
+    equal(m[0x74],expected,'E1/E2 gate eligibility and 60-frame contact');
+    console.log(JSON.stringify({probe:'E1/E2 hold B5:$86C7',world,hero,collision,id,timer:m[0x74]}));
+}
+for(let i=0;i<0x4000;++i)m[0x8000+i]=savedBank[i];
+
+// Castle near the W2 approach: B6:$8F9C reads two transport slots keyed
+// by coarse camera X, then B5:$8EFF drives those positions independently.
+for(let i=0;i<0x4000;++i)m[0x8000+i]=rom[16+6*0x4000+i];
+m.fill(0,0x4a8,0x4c0);m[0x27]=0;m[0x52]=2;m[0x4e]=1;
+call(0x8f9c);
+const vertical=()=>[m[0x4aa+1],m[0x4ac+1]*256+m[0x4ae+1],m[0x4b0+1],m[0x4b2+1]];
+const horizontal=()=>[m[0x4aa],m[0x4ac]*256+m[0x4ae],m[0x4b0],m[0x4b2]];
+const startLifts=[vertical(),horizontal()];
+equal(startLifts,[[1,640,4,136],[0,560,6,184]],'castle transport slots at camera high $02');
+for(let i=0;i<0x4000;++i)m[0x8000+i]=rom[16+5*0x4000+i];
+for(let i=0;i<16;++i)call(0x8eff);
+const movedLifts=[vertical(),horizontal()];
+equal(movedLifts,[[1,640,4,152],[0,576,6,184]],'transport slots advance one pixel per update');
+console.log(JSON.stringify({probe:'Castle lift records B6:$905C/$9065',startLifts,movedLifts}));
+for(let i=0;i<0x4000;++i)m[0x8000+i]=rom[16+6*0x4000+i];
+m[0x74]=64;m[0x2f]=0x81;m[0xb8]=1;
+const forced=[];
+for(let i=0;i<64;++i) {m[0xf4]=0xff;call(0xaece);forced.push(m[0xf4]);}
+equal(forced,[...Array(16).fill(0),...Array(32).fill(2),...Array(15).fill(0),255],'E2 gate forced-left tick window');
+equal(m[0x2f],0,'solid-probe bypass cleared when traversal ends');
+console.log(JSON.stringify({probe:'E1/E2 forced input B6:$AECE',idle:16,left:32,trailingIdle:15,released:1}));
+for(let i=0;i<0x4000;++i)m[0x8000+i]=savedBank[i];

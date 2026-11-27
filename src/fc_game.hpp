@@ -20,6 +20,11 @@ struct Actor {
     auto fields() const {return std::tie(record,x,y,hp,stun,direction,age,open,struck);}
     bool operator==(const Actor& b) const {return fields()==b.fields();}
 };
+struct MovingLift {
+    int id{}, direction{};
+    Anchor at;
+    bool operator==(const MovingLift& rhs) const {return id==rhs.id&&direction==rhs.direction&&at==rhs.at;}
+};
 struct Run {
     uint32_t tick{};
     Mode mode=Mode::Title;
@@ -27,6 +32,7 @@ struct Run {
     Location here{}, target{}, lobby_return{};
     int camera{}, face=1, timer{}, hurt{}, swing{}, jump_frame=-1, apex=-1, ladder_delay{};
     bool grounded{}, climbing{};
+    int gate_contact{}, gate_ticks{}, gate_dir{};
     uint8_t previous{};
     std::array<int,2> hp{{max_hp,max_hp}};
     std::array<uint8_t,16> inventory{};
@@ -35,6 +41,7 @@ struct Run {
     bool arena{}, key_visible{};
     std::vector<Actor> actors;
     TerrainEdits terrain;
+    std::array<MovingLift,2> lifts{};
     int sword_probe_age{}, sword_probe_x{}, sword_probe_y{}, sword_probe_face{};
     std::array<Bolt,8> projectiles{};
     Event event=Event::None;
@@ -44,8 +51,8 @@ struct Run {
     void gain(unsigned id) {if(id<128)inventory[id/8]|=uint8_t(0x80>>(id%8));}
     auto fields() const {
         return std::tie(tick,mode,hero,selected,here,target,lobby_return,camera,face,timer,hurt,swing,jump_frame,apex,ladder_delay,grounded,
-            climbing,previous,hp,inventory,coins,arrows,service,chant_index,boss_intro,boss_age,reward,key_y,arena,key_visible,
-            actors,terrain,sword_probe_age,sword_probe_x,sword_probe_y,sword_probe_face,projectiles,event,notice,notice_ticks);
+            climbing,gate_contact,gate_ticks,gate_dir,previous,hp,inventory,coins,arrows,service,chant_index,boss_intro,boss_age,reward,key_y,arena,key_visible,
+            actors,terrain,lifts,sword_probe_age,sword_probe_x,sword_probe_y,sword_probe_face,projectiles,event,notice,notice_ticks);
     }
 };
 
@@ -55,6 +62,7 @@ unsigned layout_variant(const Map& map,const Run& run);
 void step(const Map& map,Run& run,uint8_t input);
 void announce(Run& run,std::string_view message);
 DoorLock door_lock(const Run& run,const Region& region,const Service& service);
+bool can_pass_gate(const Run& run,rom::Byte collision);
 bool is_boss(int world,int object);
 bool is_rescue(const Map& map,const Run& run);
 
