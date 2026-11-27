@@ -63,6 +63,6 @@ int main() {
         rejects([&]{load_media(dir.path);});
         std::string diagnostic;
         check(!local_art(dir.path,bad,diagnostic)&&!diagnostic.empty(),"bad ROM must fall back");
-        check(!std::filesystem::exists(dir.path/"original-art-v2.cache"),"bad ROM produced cache");
+        check(!std::filesystem::exists(dir.path/"original-art-v3.cache"),"bad ROM produced cache");
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

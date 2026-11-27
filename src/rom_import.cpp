@@ -27,7 +27,7 @@ LocalMedia load_media(const std::filesystem::path& support) {
         // RE1 caches still work when their versions match; reimport upgrades them.
         auto art=local_art(support,{},diagnostic);
         auto sound=local_sound(support,{},diagnostic);
-        return {art?std::make_unique<Art>(std::move(*art)):nullptr,std::move(sound)};
+        return {std::move(art),std::move(sound)};
     }
     const auto payload=read_cache(path,tag,art_payload_size()+score_payload_size());
     const auto split=payload.begin()+art_payload_size();

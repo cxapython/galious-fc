@@ -12,9 +12,11 @@
 
 namespace galious::rom {
 namespace {
-constexpr char art_tag[]="GFART2\n";
-constexpr std::size_t art_size=Art::title_size+Art::skin_count*Art::skin_size+36*Art::glyph_size+Art::pose_count*Art::hero_w*Art::hero_h+
-    Art::boss_pose_count*Art::boss_w*Art::boss_h+2*Art::flier_size*Art::flier_size;
+constexpr char art_tag[]="GFART3\n";
+constexpr std::size_t art_size=(1+Art::ending_pages)*Art::title_size+
+    Art::skin_count*Art::metatile_capacity*Art::skin_size+(36+Art::hud_tiles)*Art::glyph_size+32*3+
+    Art::pose_count*Art::hero_w*Art::hero_h+Art::boss_pose_count*Art::boss_w*Art::boss_h+
+    Art::enemy_pose_count*Art::enemy_size*Art::enemy_size;
 void require(bool condition, const char* message) {if(!condition)throw std::runtime_error(message);}
 int word(const Byte* p) {return p[0]|(p[1]<<8);}
 int signed_byte(Byte p) {return p<128?p:p-256;}
@@ -23,11 +25,14 @@ Bytes encode(const Art& art) {
     b.reserve(art_size);
     const auto add=[&](const auto& a){b.insert(b.end(),a.begin(),a.end());};
     add(art.title);
-    for(const auto& a:art.skin)add(a);
+    for(const auto& a:art.ending)add(a);
+    for(const auto& area:art.terrain)for(const auto& a:area)add(a);
     for(const auto& a:art.glyph)add(a);
+    for(const auto& a:art.hud)add(a);
+    add(art.hud_names);
     for(const auto& a:art.pose)add(a);
     for(const auto& a:art.boss)add(a);
-    for(const auto& a:art.castle_flier)add(a);
+    for(const auto& a:art.enemy)add(a);
     return b;
 }
 std::unique_ptr<Art> decode(const Bytes& b) {
@@ -40,11 +45,14 @@ std::unique_ptr<Art> decode(const Bytes& b) {
         require(std::all_of(a.begin(),a.end(),[&](Byte v){return v<=max||(transparent&&v==255);}),"asset cache has invalid color indices");
     };
     read(art.title,63);
-    for(auto& a:art.skin)read(a,63);
+    for(auto& a:art.ending)read(a,63);
+    for(auto& area:art.terrain)for(auto& a:area)read(a,63);
     for(auto& a:art.glyph)read(a,3);
+    for(auto& a:art.hud)read(a,3);
+    read(art.hud_names,Art::hud_tiles-1);
     for(auto& a:art.pose)read(a,63,true);
     for(auto& a:art.boss)read(a,63,true);
-    for(auto& a:art.castle_flier)read(a,63,true);
+    for(auto& a:art.enemy)read(a,63,true);
     return result;
 }
 }
@@ -177,9 +185,41 @@ std::unique_ptr<Art> extract_art_owned(const Image& image) {
         }
     }
     for(int i=0;i<36;++i)out.glyph[i]=pixels(title,i<10?'0'+i:'A'+i-10);
-    // Paint the remake's solids with metatile 0 in each region. The palette is the
-    // original entry sector, not the per-room animated palette or collision map.
+    // B4:$B4A4 HUD nametable commands; only the top three rows belong to this panel.
+    for(int i=0;i<Art::hud_tiles;++i)out.hud[i]=pixels(castle,i);
+    // Command starts and payload lengths are checked below using the original
+    // $FD/$FE delimiters rather than copying HUD bytes into the executable.
+    for(int p=0xb4a5;p<0xb4e5;) {
+        const int destination=word(image.at(4,p,2))-0x2000;p+=2;
+        for(int x=destination;;++x) {
+            const int tile=*image.at(4,p++,1);
+            if(tile>=0xfd)break;
+            require(x>=0&&x<96&&tile<Art::hud_tiles,"unexpected HUD command");
+            out.hud_names[x]=tile;
+        }
+    }
+    // B4:$AF80/$ADEF/$AEA2: ending text and the leading credits window.
+    // Preserve their tile positions. The remake paginates rather than duplicating
+    // the original hardware scroll and palette animation.
+    for(int i=0;i<Art::ending_pages;++i) {
+        const int row_table=0xaf98+8*i;
+        const int start=word(image.at(4,row_table,2))-0x2000;
+        const int source=word(image.at(4,row_table+2,2));
+        const int rows=i==0?13:12;
+        const int columns=i==0?28:16;
+        auto& page=out.ending[i];page.fill(0x0f);
+        for(int row=0;row<rows;++row)for(int x=0;x<columns;++x) {
+            const int target=start+row*64+x;
+            const int t=*image.at(4,source+row*columns+x,1);
+            const auto pix=pixels(title,t);
+            for(int py=0;py<8;++py)for(int px=0;px<8;++px) {
+                const auto index=pix[py*8+px];
+                page[((target/32)*8+py)*256+(target%32)*8+px]=index?tpal[index]:0x0f;
+            }
+        }
+    }
     const int palette_base=word(image.at(7,0xcf41,2));
+    std::array<std::array<int,4>,Art::skin_count> enemy_colors{};
     for(int world=0;world<Art::skin_count;++world) {
         const auto set=world?graphics_set(image,world):castle;
         const int profile=word(image.at(7,0xc2c7+world*2,2));
@@ -187,21 +227,25 @@ std::unique_ptr<Art> extract_art_owned(const Image& image) {
         const int entry=word(image.at(6,profile+16,2));
         const int sector=*image.at(6,entry+5,1);
         const int pal_table=word(image.at(6,profile+14,2));
-        const auto* ids=image.at(6,pal_table+sector*5,3);
-        const auto* blocks=image.at(3,defs,16);
-        const int attribute=*image.at(3,attrs,1);
-        for(int i=0;i<16;++i) {
-            const auto tile=pixels(set,blocks[i]);
-            const int pal=(attribute>>((i/8)*4+(i%4)/2*2))&3;
-            const auto* palette=image.at(7,palette_base+(pal?ids[pal-1]:2)*3,3);
-            for(int y=0;y<8;++y)for(int x=0;x<8;++x) {
-                const auto p=tile[y*8+x];
-                out.skin[world][((i/4)*8+y)*32+(i%4)*8+x]=p?palette[p-1]:0x0f;
+        const auto* ids=image.at(6,pal_table+sector*5,5);
+        enemy_colors[world]={0xcf43,palette_base+ids[3]*3,palette_base+ids[4]*3,palette_base+3*3};
+        require(attrs-defs==16*metatile_counts[world],"unexpected metatile table span");
+        for(int block=0;block<metatile_counts[world];++block) {
+            const auto* blocks=image.at(3,defs+16*block,16);
+            const int attribute=*image.at(3,attrs+block,1);
+            for(int i=0;i<16;++i) {
+                const auto tile=pixels(set.present[blocks[i]]?set:castle,blocks[i]);
+                const int pal=(attribute>>((i/8)*4+(i%4)/2*2))&3;
+                const auto* palette=image.at(7,palette_base+(pal?ids[pal-1]:2)*3,3);
+                for(int y=0;y<8;++y)for(int x=0;x<8;++x) {
+                    const auto p=tile[y*8+x];
+                    out.terrain[world][block][((i/4)*8+y)*32+(i%4)*8+x]=p?palette[p-1]:0x0f;
+                }
             }
         }
     }
     const auto sprite=[&](auto& dst,int w,int h,int origin_x,int origin_y,
-                          const Patterns& set,int bank,int p,const int (&palette_addr)[4]) {
+                          const Patterns& set,int bank,int p,const std::array<int,4>& palette_addr) {
         int attr=0;
         const int meta=*image.at(bank,p++,1),count=meta&63,flags=meta&0xc0;
         require(count>0&&count<24,"unsupported metasprite size");
@@ -234,53 +278,55 @@ std::unique_ptr<Art> extract_art_owned(const Image& image) {
     };
     constexpr int poses[]{0x8893,0x88a1,0x88af,0x88c0};
     for(int i=0;i<Art::pose_count;++i) {
-        const int addresses[]{i<4?0xcf43:0xcf46,0xcf58,0xcf5b,0xcf4c};
+        const std::array<int,4> addresses{i<4?0xcf43:0xcf46,0xcf58,0xcf5b,0xcf4c};
         sprite(out.pose[i],Art::hero_w,Art::hero_h,Art::hero_w/2,Art::hero_h+1,castle,5,poses[i%4],addresses);
     }
     const auto object_pose=[&](int object,int stage) {
         const int base=word(image.at(6,0x7fff+2*object,2));
         return word(image.at(6,base+2*stage,2));
     };
-    const int castle_sprite_palette[]{0xcf43,0xcf58,0xcf5b,0xcf4c};
-    for(int i=0;i<2;++i) sprite(out.castle_flier[i],Art::flier_size,Art::flier_size,16,24,
-                                 castle,6,object_pose(0x11,i),castle_sprite_palette);
-    constexpr int objects[]{0x2f,0x4b,0x4d,0x51,0x54};
-    constexpr int stages[][3]{{0,1,2},{2,3,-1},{0,1,-1},{0,2,-1},{4,5,-1}};
     int pose=0;
-    for(int world=1;world<=5;++world) {
-        auto set=graphics_set(image,world);
-        const auto extra=graphics_set(image,world+9);
+    for(const auto actor:enemy_art) {
+        const auto set=graphics_set(image,actor.world<6?actor.world:9);
+        const auto ids=image.at(4,0xaba3+4,4);
+        const std::array<int,4> rescue{palette_base+ids[0]*3,palette_base+ids[1]*3,palette_base+ids[2]*3,palette_base+ids[3]*3};
+        const auto& colors=actor.world<6?enemy_colors[actor.world]:rescue;
+        for(int stage=0;stage<actor.stages;++stage)
+            sprite(out.enemy.at(pose++),Art::enemy_size,Art::enemy_size,32,32,set,6,object_pose(actor.object,stage),colors);
+    }
+    pose=0;
+    for(const auto actor:boss_art) {
+        auto set=graphics_set(image,actor.world);
+        const auto extra=graphics_set(image,actor.world+9);
         for(int t=0;t<Patterns::tile_count;++t)if(extra.present[t]) {
             const auto begin=16*t;
             std::copy_n(extra.planar.data()+begin,16,set.planar.data()+begin);
             set.present[t]=true;
         }
-        const int addresses[]{palette_base,palette_base+30*3,palette_base+31*3,palette_base+3*3};
-        for(const auto stage:stages[world-1]) if(stage>=0) {
-            const auto address=object_pose(objects[world-1],stage);
-            sprite(out.boss.at(pose++),Art::boss_w,Art::boss_h,Art::boss_w/2,Art::boss_h/2,set,6,address,addresses);
-        }
+        const std::array<int,4> addresses{palette_base,palette_base+30*3,palette_base+31*3,palette_base+3*3};
+        for(int stage=0;stage<actor.stages;++stage)
+            sprite(out.boss.at(pose++),Art::boss_w,Art::boss_h,Art::boss_w/2,Art::boss_h/2,set,6,
+                object_pose(actor.object,stage),addresses);
     }
-    require(pose==Art::boss_pose_count,"incomplete Boss artwork list");
     return result;
 }
 
-std::optional<Art> local_art(const std::filesystem::path& support,const std::filesystem::path& source,std::string& diagnostic) {
+std::unique_ptr<Art> local_art(const std::filesystem::path& support,const std::filesystem::path& source,std::string& diagnostic) {
     if(support.empty())return {};
-    const auto path=support/"original-art-v2.cache";
+    const auto path=support/"original-art-v3.cache";
     if(!source.empty()) {
         try {
             if(!std::filesystem::exists(path)||!std::filesystem::equivalent(source,path)) {
                 auto art=extract_art_owned(read_image(source));
                 write_cache(path,art_tag,encode(*art));
                 diagnostic="Original artwork imported";
-                return std::move(*art);
+                return art;
             }
             diagnostic="Artwork import source aliases cache";
         }catch(const std::exception& e) {diagnostic=e.what();}
     }
     try {
-        if(std::filesystem::exists(path))return std::move(*decode(read_cache(path,art_tag,art_size)));
+        if(std::filesystem::exists(path))return decode(read_cache(path,art_tag,art_size));
     }catch(const std::exception& e) {if(diagnostic.empty())diagnostic=e.what();}
     return {};
 }
@@ -295,18 +341,31 @@ void export_art(const std::filesystem::path& source,const std::filesystem::path&
     const auto data=extract_art_owned(image);
     const auto& art=*data;
     write("title-256x240.index",Bytes(art.title.begin(),art.title.end()));
+    write("hud-layout.index",Bytes(art.hud_names.begin(),art.hud_names.end()));
+    for(int i=0;i<Art::ending_pages;++i) {
+        const auto& page=art.ending[i];
+        write("ending-"+std::to_string(i)+".index",Bytes(page.begin(),page.end()));
+    }
     for(int i=0;i<Art::skin_count;++i) {
-        const auto name=i?"world-"+std::to_string(i)+"-metatile-0.index":"castle-metatile-0.index";
-        write(name,Bytes(art.skin[i].begin(),art.skin[i].end()));
+        Bytes area;
+        for(int tile=0;tile<metatile_counts[i];++tile) {
+            const auto& block=art.terrain[i][tile];
+            area.insert(area.end(),block.begin(),block.end());
+        }
+        write("terrain-"+std::to_string(i)+".index",area);
     }
     for(int i=0;i<Art::pose_count;++i)
         write("pose-"+std::to_string(i)+".index",Bytes(art.pose[i].begin(),art.pose[i].end()));
-    for(int i=0;i<2;++i)write("castle-flier-"+std::to_string(i)+".index",
-                               Bytes(art.castle_flier[i].begin(),art.castle_flier[i].end()));
-    constexpr int worlds[]{1,1,1,2,2,3,3,4,4,5,5};
-    constexpr int stages[]{0,1,2,2,3,0,1,0,2,4,5};
-    for(int i=0;i<Art::boss_pose_count;++i)
-        write("boss-"+std::to_string(worlds[i])+"-"+std::to_string(stages[i])+".index",Bytes(art.boss[i].begin(),art.boss[i].end()));
+    const auto export_actors=[&](const auto& actors,const auto& frames,std::string prefix) {
+        int i=0;
+        for(auto actor:actors)for(int stage=0;stage<actor.stages;++stage) {
+            const auto& f=frames[i++];
+            const auto stem=prefix+std::to_string(actor.world)+"-"+std::to_string(actor.object)+"-"+std::to_string(stage);
+            write(stem+".index",Bytes(f.begin(),f.end()));
+        }
+    };
+    export_actors(enemy_art,art.enemy,"enemy-");
+    export_actors(boss_art,art.boss,"boss-");
     for(int set=0;set<graphics_sets;++set) {
         const auto atlas=graphics_set(image,set);
         Bytes indices;

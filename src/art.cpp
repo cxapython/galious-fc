@@ -140,7 +140,8 @@ void forest_backdrop(Canvas& c,const State& s) {
 void level(Canvas& c,const State& s,const rom::Art* art) {
     const auto world=region(s.room);
     const bool forest=world==1;
-    if(forest) forest_backdrop(c,s); else if(world==0) backdrop(c,s);
+    if(art) c.fill(rom::rgb(0x0f));
+    else if(forest) forest_backdrop(c,s); else if(world==0) backdrop(c,s);
     else {
         constexpr Color tones[]{0,0,rgb(0x4c2526),rgb(0x3b2935),rgb(0x173e57),rgb(0x254842),rgb(0x312832)};
         c.fill(tones[world]);
@@ -155,10 +156,15 @@ void level(Canvas& c,const State& s,const rom::Art* art) {
     const auto& space=room_spec(shared_castle(s.room)?Room::E5:s.room);
     auto wall=[&](Rect r,bool split=false){
         const auto [x,y,w,h]=r;
-        if(art&&world>=0&&world<rom::Art::skin_count&&!split) {
+        if(art) {
+            const int area=std::min(world,5);
+            // Collision geometry and authored doors stay readable. Never paint
+            // an original solid where the remake's geometry would let you fall.
+            const auto& pixels=art->terrain[area][0];
             for(int dy=std::max(0,-y);dy<h&&y+dy<height;++dy)
                 for(int dx=std::max(0,off-x);dx<w&&x-off+dx<width;++dx)
-                    c[(y+dy)*width+x-off+dx]=rom::rgb(art->skin[world][(dy%32)*32+dx%32]);
+                    c[(y+dy)*width+x-off+dx]=rom::rgb(pixels[(dy%32)*32+dx%32]);
+            if(split)fill(c,{x-off,y,w,1},gold);
             return;
         }
         const auto surface=forest?rgb(0x567d68):edge;
@@ -219,9 +225,13 @@ void level(Canvas& c,const State& s,const rom::Art* art) {
     for(size_t i=0;i<s.enemy_hp.size();++i) if(s.enemy_hp[i]) {
         const auto [x,y,w,h]=enemy_body(s,i);
         const auto flier=space.enemies[i].kind==EnemyKind::Bat;
-        if(art&&world==0&&flier) {
-            const auto& sprite=art->castle_flier[s.age/8%2];
-            draw_sprite(c,sprite.data(),rom::Art::flier_size,rom::Art::flier_size,x-off+w/2,y+h);
+        if(art) {
+            // Each authored enemy role maps to an audited original actor in that
+            // zone (the salvage area's Wraith takes the rescue effect artwork).
+            const int group=world<2?world*2+static_cast<int>(flier):world+2;
+            const int base=rom::stage_count(rom::enemy_art,rom::enemy_art+group);
+            const int frame=base+s.age/8%rom::enemy_art[group].stages;
+            draw_sprite(c,art->enemy[frame].data(),rom::Art::enemy_size,rom::Art::enemy_size,x-off+w/2,y+h);
             continue;
         }
         fill(c,{x-off,y+5,w,h-5},enemy_color);
@@ -240,15 +250,17 @@ void level(Canvas& c,const State& s,const rom::Art* art) {
             draw_sprite(c,art->boss[frame].data(),rom::Art::boss_w,rom::Art::boss_h,x,y);
         };
         const auto h=dragon_head(s);
-        const int frame=(s.boss_age/12)&1;
-        constexpr int first[]{0,0,3,5,7,9};
+        const int phase=s.boss_age/12;
+        const int first=rom::stage_count(rom::boss_art,rom::boss_art+world-1);
         if(world==1)for(int i=1;i<=5;++i) {
             const int x=h.x+h.w/2+(208-h.x-h.w/2)*i/5;
             const int y=h.y+h.h+(188-h.y-h.h)*i/5;
-            boss_sprite(2,x,y);
+            boss_sprite(first+2,x,y);
         }
-        if(world==4)for(int i=0;i<7&&i<s.boss_age/10;++i)boss_sprite(8,222-i*20,92+i*11);
-        boss_sprite(first[world]+(world==4?0:frame),h.x+h.w/2,h.y+h.h);
+        if(world==4)for(int i=0;i<7&&i<s.boss_age/10;++i)
+            boss_sprite(first+2+(i+phase)%2,222-i*20,92+i*11);
+        const int frame=world==1||world==4?phase%2:world==2?phase%4:world==3?phase%7:4+phase%6;
+        boss_sprite(first+frame,h.x+h.w/2,h.y+h.h);
     } else if(s.boss_hp>0&&boss_at(s.room)==1) {
         auto h=dragon_head(s);
         for(int x=191;x<=233;x+=10) {
@@ -317,28 +329,41 @@ void level(Canvas& c,const State& s,const rom::Art* art) {
     }
     if(!s.hurt||(s.hurt/4)%2==0)
         hero(c,player_x-off,s.y/unit,s.hero,s.face,s.grounded&&(s.previous&(Left|Right))?1+(player_x/5)%2:0,s.swing>attack_ticks-attack_pose_ticks,art);
-    fill(c,{0,0,width,30},ink);
-    fill(c,{0,30,width,1},edge);
-    auto hud=[&](int x,int y,std::string_view label,Color color) {
-        if(!art) {text(c,x,y,label,color);return;}
-        for(char ch:label) {
-            const int k=ch>='0'&&ch<='9'?ch-'0':ch>='A'&&ch<='Z'?ch-'A'+10:-1;
-            if(k>=0)for(int row=0;row<8;++row)for(int col=0;col<8;++col)
-                if(art->glyph[k][row*8+col])fill(c,{x+col,y+row,1,1},color);
-            x+=8;
+    if(art) {
+        auto names=art->hud_names;
+        for(int hero_id=0;hero_id<2;++hero_id)for(int cell=0;cell<8;++cell) {
+            const int col=(hero_id?12:2)+cell;
+            names[32+col]=cell<s.hp[hero_id]?0x69:0x61;
+            names[64+col]=0x61;
         }
-    };
-    hud(art?6:8,5,"POPOLON",s.hero==Hero::Popolon?sea:muted);
-    hud(art?70:78,5,"APHRODITE",s.hero==Hero::Aphrodite?violet:muted);
-    for(int i=0;i<max_hp;++i) {
-        fill(c,{8+i*6,16,4,5},i<s.hp[0]?sea:rock);fill(c,{78+i*6,16,4,5},i<s.hp[1]?violet:rock);
+        const auto counter=[&](int row,int value) {
+            for(int i=2;i>=0;--i) {names[row*32+23+i]='0'+value%10;value/=10;}
+        };
+        counter(1,s.coins);counter(2,s.arrows);
+        constexpr rom::Byte colors[]{0x0f,0x30,0x15,0x27};
+        for(int i=0;i<96;++i)for(int y=0;y<8;++y)for(int x=0;x<8;++x) {
+            const auto pixel=art->hud[names[i]][y*8+x];
+            c[(i/32*8+y)*width+(i%32*8+x)]=rom::rgb(colors[pixel]);
+        }
+        fill(c,{0,24,width,7},rom::rgb(0x0f));
+        text(c,8,24,room_spec(s.room).label,gold);
+        text(c,54,24,s.hero==Hero::Popolon?"POPOLON":"APHRODITE",sea);
+    } else {
+        fill(c,{0,0,width,30},ink);
+        fill(c,{0,30,width,1},edge);
+        text(c,8,5,"POPOLON",s.hero==Hero::Popolon?sea:muted);
+        text(c,78,5,"APHRODITE",s.hero==Hero::Aphrodite?violet:muted);
+        for(int i=0;i<max_hp;++i) {
+            fill(c,{8+i*6,16,4,5},i<s.hp[0]?sea:rock);
+            fill(c,{78+i*6,16,4,5},i<s.hp[1]?violet:rock);
+        }
+        constexpr std::string_view zones[]{"CASTLE","FOREST","VOLCANO","GRAVE","ICE","RUINS","RESCUE"};
+        text(c,149,5,zones[world],pearl);
+        text(c,149,16,room_spec(s.room).label,gold);
+        text(c,200,5,"C "+std::to_string(s.coins),gold);
+        text(c,200,16,"R "+std::to_string(s.arrows),sea);
     }
-    constexpr std::string_view zones[]{"CASTLE","FOREST","VOLCANO","GRAVE","ICE","RUINS","RESCUE"};
-    text(c,149,5,zones[world],pearl);
-    text(c,149,16,room_spec(s.room).label,gold);
-    text(c,200,5,"C "+std::to_string(s.coins),gold);
-    text(c,200,16,"R "+std::to_string(s.arrows),sea);
-    for(int w=0;w<=5;++w)if(s.has(keys[w]))fill(c,{178+w*3,21,2,3},w?sea:gold);
+    for(int w=0;w<=5;++w)if(s.has(keys[w]))fill(c,{178+w*3,art?26:21,2,3},w?sea:gold);
     fill(c,{0,226,width,14},ink);
 #ifdef GALIOUS_IOS
     constexpr auto help="A JUMP  B SWORD  SELECT SAVE";
@@ -377,6 +402,12 @@ std::array<uint8_t,7> pixel_glyph(char ch) {
 void draw(Canvas& c, const State& s,const rom::Art* art) {
     if (s.mode == Mode::Entering || s.mode == Mode::Travel) { c.fill(rgb(0)); return; }
     if(s.mode==Mode::Ending) {
+        if(art) {
+            const auto& page=art->ending[s.timer<250?0:1];
+            std::transform(page.begin(),page.end(),c.begin(),[](auto px){return rom::rgb(px);});
+            if(s.timer>=480)center(c,222,"START / TITLE",sea);
+            return;
+        }
         backdrop(c,s);box(c,{16,51,224,148},gold);
         center(c,70,s.timer<180?"PAMPERS IS SAFE":"THE FIVE SEALS ARE BROKEN",pearl);
         if(s.timer<180) {
