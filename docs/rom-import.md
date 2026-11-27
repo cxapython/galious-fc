@@ -1,12 +1,24 @@
-# 私有 ROM 导入（RE1）
+# 私有 ROM 导入（0.4.0）
 
-只支持 [fc-j-f1](versions.md) 的完整原始 SHA-256。应用不附带 ROM，不搜索磁盘，不执行原版代码，也不下载任何文件。未提供原件或缺少可用缓存时仍可完成全游戏，使用原创占位图音。
+只支持 [fc-j-f1](versions.md) 的完整原始 SHA-256。应用不附带 ROM，不搜索磁盘，不执行原版代码，也不下载任何文件。没有可用缓存时使用原创占位图音，仍能走完整个游戏。
+
+## macOS
+
+退出已经打开的实例，然后指定原件：
 
 ```sh
-ROM=/绝对路径/原件.nes
-open build/GaliousFC.app --args --rom "$ROM"
+ROM="/绝对路径/原件.nes"
+open /Applications/GaliousFC.app --args --rom "$ROM"
 ```
 
-退出已经打开的实例再导入。对于已安装版，把 `build/GaliousFC.app` 换成 `/Applications/GaliousFC.app`。首次显式指定后，图像/曲谱分别缓存到 `~/Library/Application Support/local.galiousfc.macos/`。下次普通启动不再读取 ROM。要恢复占位，退出并删除 `original-art-v2.cache` 和 `original-score-v2.cache`，保留 `checkpoint.g3`。旧图形／声音 v1 缓存不再读取；已试用 v1 的用户需要重新指定一次 ROM。错误来源会在应用日志给出拒绝原因，已有可用缓存不被覆盖。
+开发构建可把应用路径换成 `build/GaliousFC.app`。
 
-iOS 共用缓存与解码，支持通过开发启动参数提供沙盒可读的原件路径；尚无实体机 Files 选择器。项目外的只读工具、私有输出约定及验证覆盖见 [图形](re-graphics.md)、[音频](re-audio.md)。任何缓存、原件与导出不进入 Git、DMG 或 IPA。
+## iOS
+
+标题页点 **Import ROM**，在系统 Files 里选 `.nes`。可先用 Files 把原件放在「我的 iPhone」或其他可读位置。成功后可以移走原件；下次直接启动。流程、沙盒路径与测试见 [iOS 验收](re2-ios-import.md)。
+
+## 缓存与存档
+
+两端共用只读白名单校验和解码；图像和曲谱一次原子写入 `original-media.cache`。旧版 RE1 缓存需重新导入；错误 ROM 不覆盖当前缓存。缓存位于 macOS 的 `~/Library/Application Support/local.galiousfc.macos/`，iOS 为应用沙盒的 `Library/Application Support/local.galiousfc/`。想恢复占位时，macOS 退出后删除 `original-media.cache`（及曾用独立提取器写到同目录的 `original-art-v3.cache` 和 `original-score-v3.cache`），保留 `checkpoint.g3`。Files 中删除 ROM 不会删除已导入缓存。
+
+[图形覆盖](re-graphics.md)、[音频覆盖](re-audio.md)和[数值审计](re-values.md)分别记录。缓存、原件与本机导出不进入 Git、DMG 或 IPA。

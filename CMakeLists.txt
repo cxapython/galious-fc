@@ -5,7 +5,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 else()
     set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS version")
 endif()
-project(GaliousFC VERSION 0.3.0 LANGUAGES C CXX)
+project(GaliousFC VERSION 0.4.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS)$" OR NOT CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
     message(FATAL_ERROR "GaliousFC targets arm64 macOS and iOS only")
@@ -76,7 +76,7 @@ set_target_properties(GaliousFC PROPERTIES
     MACOSX_BUNDLE_BUNDLE_NAME "Galious FC"
     MACOSX_BUNDLE_GUI_IDENTIFIER "local.galiousfc.macos"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-    MACOSX_BUNDLE_BUNDLE_VERSION "4"
+    MACOSX_BUNDLE_BUNDLE_VERSION "5"
 )
 target_link_libraries(GaliousFC PRIVATE galious_core galious_rom ${galious_sdl2_target})
 

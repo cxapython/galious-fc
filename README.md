@@ -1,12 +1,12 @@
-# Galious FC · macOS 安装候选
+# Galious FC · macOS / iOS 0.4.0
 
 FC 版《大魔司教ガリウス》的 macOS arm64 原生重制。可从新档走完城堡和五世界，击倒五个 Boss 并救出 Pampers。地图依 FC 关键节点独立编排，默认美术和音效为原创；可从用户自备 ROM 在本机导入已还原的部分。**运行不需要 ROM、模拟器、Homebrew 或网络。**
 
 ## 安装
 
-[iOS 未签名 IPA、触屏操作与模拟器验收](docs/ios-port.md) 单独说明。以下安装步骤面向 macOS。
+iOS 本地交付物是 `dist/GaliousFC-0.4.0-ios-arm64-unsigned.ipa`，附 `.ipa.sha256`，需要另行签名才能在实体设备上安装。ROM 导入见 [Files 导入](docs/re2-ios-import.md)，触屏操作见 [iOS 移植说明](docs/ios-port.md)。以下安装步骤面向 macOS。
 
-需要 Apple Silicon Mac 和 macOS 15.0 或更新版本。本地交付物是 `dist/GaliousFC-0.3.0-arm64.dmg` 和同目录的 `SHA-256SUMS`：
+需要 Apple Silicon Mac 和 macOS 15.0 或更新版本。本地交付物是 `dist/GaliousFC-0.4.0-arm64.dmg` 和同目录的 `SHA-256SUMS`：
 
 ```sh
 cd dist
@@ -17,7 +17,7 @@ shasum -a 256 -c SHA-256SUMS
 2. 在「应用程序」双击 `GaliousFC`，在标题按 Enter 开始。也可以用 `open /Applications/GaliousFC.app` 启动。
 3. 这是自用 **ad-hoc 签名、未公证**的本地包。如果 macOS 阻止打开，先核对上面的 SHA-256；确认来源后，可在「系统设置 → 隐私与安全性」对该应用选择「仍要打开」（如果系统提供）。无需关闭 Gatekeeper。企业管理设备可能不提供例外。
 
-见[版本说明](docs/m4-release-notes.md)、[逐项验收与截图](docs/m4-acceptance.md)和[第三方告知](docs/third-party-notices.md)。
+见 [0.4.0 验收记录](docs/re2-acceptance.md)、[原 macOS 安装验收](docs/m4-acceptance.md)和[第三方告知](docs/third-party-notices.md)。
 
 ## 操作
 
