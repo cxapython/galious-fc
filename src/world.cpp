@@ -229,13 +229,14 @@ World build_world() {
 
 const RoomSpec& room_spec(Room r) {static const World world=build_world();return world[static_cast<size_t>(r)];}
 const BossSpec& boss_spec(int w) {
+    // Native actor HP seeds indexed via B6:$8F3A. Attack geometry is separate.
     static constexpr BossSpec roster[]{
         {},
-        {"BONE DRAGON","A A A B B B",{Jump,Jump,Jump,Attack,Attack,Attack},6,6,20,192},
-        {"SEA ANEMONE","< UP > DN > UP",{Left,Up,Right,Down,Right,Up},6,10,15,192},
-        {"MONSTER","A > B < B B B B B",{Jump,Right,Attack,Left,Attack,Attack,Attack,Attack,Attack},9,8,18,192},
-        {"KING DRAGON","A B A A B B A DN B UP",{Jump,Attack,Jump,Jump,Attack,Attack,Jump,Down,Attack,Up},10,10,18,192},
-        {"GALIOUS","> A B < A B UP UP DN B A A",{Right,Jump,Attack,Left,Jump,Attack,Up,Up,Down,Attack,Jump,Jump},12,12,21,192}
+        {"BONE DRAGON","A A A B B B",{Jump,Jump,Jump,Attack,Attack,Attack},6,20,192},
+        {"SEA ANEMONE","< UP > DN > UP",{Left,Up,Right,Down,Right,Up},6,140,192},
+        {"MONSTER","A > B < B B B B B",{Jump,Right,Attack,Left,Attack,Attack,Attack,Attack,Attack},9,160,192},
+        {"KING DRAGON","A B A A B B A DN B UP",{Jump,Attack,Jump,Jump,Attack,Attack,Jump,Down,Attack,Up},10,140,192},
+        {"GALIOUS","> A B < A B UP UP DN B A A",{Right,Jump,Attack,Left,Jump,Attack,Up,Up,Down,Attack,Jump,Jump},12,128,192}
     };
     return roster[w];
 }

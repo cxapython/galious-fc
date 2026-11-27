@@ -12,7 +12,7 @@ constexpr int width = 256, height = 240, hz = 60, unit = 256;
 constexpr int castle_width = 3 * width;
 constexpr int player_half = 6, player_height = 22;
 constexpr int spawn_x = 384, spawn_y = 96;
-constexpr int attack_ticks = 9, active_ticks = 4, menu_ticks = 16, switch_ticks = 14;
+constexpr int attack_ticks = 12, attack_pose_ticks = 9, active_ticks = 4, menu_ticks = 16, switch_ticks = 14;
 constexpr int immunity_ticks = 128, transition_ticks = 20, max_hp = 8;
 
 enum Button : uint8_t { Left=1, Right=2, Jump=4, Attack=8, Start=16, Up=32, Down=64, Shoot=128 };
@@ -73,7 +73,7 @@ constexpr std::array<Room,6> gates{{Room::D6,Room::F7,Room::CA4,Room::CI4,Room::
 constexpr std::array<Room,6> entries{{Room::E5,Room::W1A5,Room::W2H2,Room::W3D9,Room::W4E11,Room::W5F5}};
 constexpr std::array<Room,6> arenas{{Room::Count,Room::W1E3,Room::W2I6,Room::W3C1,Room::W4E1,Room::W5F1}};
 constexpr int boss_at(Room r) {const int w=region(r);return w>0&&w<6&&arenas[w]==r?w:0;}
-struct BossSpec {std::string_view name, hint; std::array<Button,12> keys; int length, hp, cooldown, intro;};
+struct BossSpec {std::string_view name, hint; std::array<Button,12> keys; int length, hp, intro;};
 const BossSpec& boss_spec(int world);
 const RoomSpec& room_spec(Room r);
 std::string_view item_name(Item i);
@@ -92,7 +92,7 @@ struct State {
     Room room = Room::E5;
     int x = spawn_x * unit, y = spawn_y * unit;
     int vy=0, air_direction=0, face=1;
-    int jump_age=-1, jump_origin=0, held_jump=0;
+    int jump_age=-1, apex_start=-1;
     bool grounded=true;
     int camera=width, timer=0;
     int swing=0, struck=0;
@@ -119,7 +119,7 @@ struct State {
     bool has(Item i) const {return (items & flag(i))!=0;}
     bool arena_lock() const {return boss_at(room) && (boss_hp>0||boss_intro>0);}
     auto fields() const {
-        return std::tie(tick,mode,hero,selected,room,x,y,vy,air_direction,face,jump_age,jump_origin,held_jump,
+        return std::tie(tick,mode,hero,selected,room,x,y,vy,air_direction,face,jump_age,apex_start,
             grounded,camera,timer,swing,struck,hurt,hurt_walk,hurt_direction,hp,previous,items,coins,arrows,
             destination,arrival_x,arrival_y,age,encounter_locale,block_hp,enemy_hp,enemy_cooldown,visited,weapon,experience,puppet_bridge,ending,chant,
             boss_hp,boss_age,boss_cooldown,boss_intro,chanting,bridge,returned,shots,bones,event,notice,notice_ticks);

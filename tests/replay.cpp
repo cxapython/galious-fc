@@ -68,6 +68,8 @@ int main(int argc,char** argv) {
     s=local(Room::F7,56);
     const auto popshort=jump(s,1),poplong=jump(s,60);
     check(popshort==std::pair{10,17}&&poplong==std::pair{74,45},"free Popolon jump regression");
+    check(jump(s,2)==std::pair{14,19}&&jump(s,6)==std::pair{30,26}&&jump(s,9)==std::pair{42,32}&&
+          jump(s,16)==std::pair{70,44}&&jump(s,17)==std::pair{74,45},"ROM ascent release table and phase boundary");
     switch_to(s,Hero::Aphrodite);
     check(jump(s,1)==std::pair{58,38}&&jump(s,60)==std::pair{58,38},"free Aphrodite jump regression");
     const int oldx=s.x;ticks(s,1,Right|Jump);ticks(s,1,Left|Jump);
@@ -141,7 +143,7 @@ int main(int argc,char** argv) {
         if(a.has(BossKey))saw_reward=true;
     }
     check(a.mode==Mode::Castle&&a.room==Room::F7&&a.returned&&saw_seam&&saw_forest&&saw_dragon&&saw_reward&&
-          saw_respawn&&saw_rebuilt&&hit_count==6&&hard_count>=15,"new -> boss -> key -> castle fixture incomplete");
+          saw_respawn&&saw_rebuilt&&hit_count==20&&hard_count>=15,"new -> boss -> key -> castle fixture incomplete");
     if(argc==2)ppm(std::filesystem::path(argv[1])/"return-castle.ppm",a);
     auto data=checkpoint(a);
     const auto code=password(data);

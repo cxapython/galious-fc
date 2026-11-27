@@ -59,10 +59,10 @@ void rules() {
     check(w2.chanting&&!w2.boss_intro&&!w2.chant,"W1 sequence must not summon W2");
     for(auto b:{Left,Up,Right,Down,Right,Up})tap(w2,b);
     check(w2.boss_intro==192&&w2.arena_lock(),"W2 direction-only sequence");
-    ticks(w2,191);check(!w2.boss_hp,"arena reveal too early");step(w2,0);check(w2.boss_hp==10,"arena reveal missing");
-    auto cross=at(Room::W5F1,120);cross.y=201*unit;cross.boss_age=12;cross.boss_hp=12;cross.items=flag(Arrow);cross.arrows=2;
-    tap(cross,Shoot);ticks(cross,11);check(cross.boss_hp==12&&cross.arrows==1,"ordinary arrow cannot hit Galious without Cross");
-    cross.items|=flag(Cross);tap(cross,Shoot);ticks(cross,11);check(cross.boss_hp==11,"Cross enables ordinary arrow against Galious");
+    ticks(w2,191);check(!w2.boss_hp,"arena reveal too early");step(w2,0);check(w2.boss_hp==140,"arena reveal missing");
+    auto cross=at(Room::W5F1,120);cross.y=201*unit;cross.boss_age=12;cross.boss_hp=128;cross.items=flag(Arrow);cross.arrows=2;
+    tap(cross,Shoot);ticks(cross,11);check(cross.boss_hp==128&&cross.arrows==1,"ordinary arrow cannot hit Galious without Cross");
+    cross.items|=flag(Cross);tap(cross,Shoot);ticks(cross,11);check(cross.boss_hp==127,"Cross enables ordinary arrow against Galious");
     auto shield=at(Room::W1E3,99);shield.items=flag(Shield);shield.bones[0]={111*unit,195*unit,-3*unit,0,50,1};
     ticks(shield,5);check(shield.hp[0]==max_hp&&shield.bones[0].vx>0&&shield.bones[0].split<0,"shield reflects frontal bone");
     auto ice=at(Room::W4E11,85);step(ice,Right);check(ice.x==84*unit,"W4 reverses directions");
@@ -135,7 +135,7 @@ int main(int argc,char** argv) {
         }
     }
     std::filesystem::remove_all(dir);
-    check(input.size()==34075,"fixed input length changed");
+    check(input.size()==57334,"fixed input length changed");
     check(a.s.mode==Mode::Ending&&a.s.ending&&a.s.timer==480&&a.s.visited==0x3e,"five worlds did not reach completed epilogue");
     check(a.s.has(Wear)&&a.s.has(Onion)&&a.s.has(Candle)&&a.s.has(Oar)&&a.s.has(Puppet)&&a.s.puppet_bridge&&
           a.s.has(Harp)&&a.s.has(Bible)&&a.s.has(Cross),"required detours/pickups missing");

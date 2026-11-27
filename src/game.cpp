@@ -6,9 +6,11 @@
 namespace galious {
 namespace {
 constexpr int enter_ticks=28, max_fall=5*unit;
-constexpr int short_pop[]{0,0,3,5,7,8,9,10,10,10,10,10,9,8,7,5,3,0};
-constexpr int long_pop[]{0,4,8,12,16,20,24,28,32,36,40,44,48,52,56,60,64,67,69,71,72,73,74,74,74,74,74,73,72,71,69,67,64,59,54,49,44,39,34,29,24,19,14,9,4,0};
-constexpr int aph_jump[]{0,4,8,12,16,20,24,28,32,36,40,44,48,51,53,55,56,57,58,58,58,58,58,57,56,55,53,51,48,43,38,33,28,23,18,13,8,3,0};
+// B5:$80F6 (ascent count), $8448 (ascent delta), $84E0 (signed apex table).
+constexpr int ascent_frames[]{16,12};
+constexpr int ascent_delta=-4;
+constexpr int enemy_sword_stun=10, projectile_stun=8, balloon_stun=20;
+constexpr int apex_deltas[]{-3,-2,-2,-1,-1,-1,0,0,0,0,1,1,1,2,2,3};
 constexpr Rect river_bridge{107,207,42,9};
 
 bool intersects(Rect a, Rect b) {
@@ -92,28 +94,31 @@ void movement(State& s,uint8_t buttons,uint8_t pressed) {
     if(direction) s.face=direction;
     const bool on_ground=s.grounded;
     if((pressed&Jump)&&on_ground&&!s.hurt_walk&&!s.chanting&&!s.boss_intro&&space(s).feature!=Feature::NoJump) {
-        s.jump_age=0; s.held_jump=0; s.jump_origin=s.y;
+        s.jump_age=0; s.apex_start=-1;
         s.grounded=false; s.air_direction=direction;
         s.event=Event::Jumped;
     }
     move_x(s,s.hurt_walk?s.hurt_direction*unit:(s.grounded?direction:s.air_direction)*stride);
     if(s.jump_age>=0) {
         const int frame=s.jump_age++;
-        // Offset 0 is level. Select the sampled short or long trajectory at
-        // offset 1, before the first displacement. For intermediate releases,
-        // keep current height and transition to gravity without teleporting.
-        if(frame==1) s.held_jump=!!(buttons&Jump);
-        const bool is_pop=s.hero==Hero::Popolon;
-        const int* profile=!is_pop?aph_jump:s.held_jump?long_pop:short_pop;
-        const int len=!is_pop?static_cast<int>(std::size(aph_jump)):s.held_jump?
-            static_cast<int>(std::size(long_pop)):static_cast<int>(std::size(short_pop));
-        if(frame<len && !(is_pop&&s.held_jump&&frame>2&&frame<23&&!(buttons&Jump))) {
-            s.vy=s.jump_origin-profile[frame]*unit-s.y;
-            move_y(s,s.vy);
-            return;
+        if(!frame) {s.vy=0;return;} // input edge precedes the first displacement
+        const bool pop=s.hero==Hero::Popolon;
+        const int up=ascent_frames[pop?0:1];
+        int dy;
+        if(s.apex_start<0 && frame<=up && (!pop||(buttons&Jump))) {
+            dy=ascent_delta;
+        } else {
+            if(s.apex_start<0) {
+                // Popolon release advances the phase on a zero-motion tick
+                // before reading the apex table (B5:$843E–8446/$846B).
+                s.apex_start=frame+(frame<=up);
+            }
+            const int phase=frame-s.apex_start;
+            dy=phase<0?0:phase<static_cast<int>(std::size(apex_deltas))?apex_deltas[phase]:5;
         }
-        if(frame<len) s.vy=std::max(s.vy,-2*unit);
-        s.jump_age=-1;
+        s.vy=dy*unit;
+        move_y(s,s.vy);
+        return;
     }
     s.vy=std::min(max_fall,s.vy+unit/3);
     move_y(s,s.vy);
@@ -227,7 +232,7 @@ bool strike(State& s,Rect reach,bool projectile,Weapon weapon=Weapon::Arrow) {
     }
     for(size_t i=0;i<s.enemy_hp.size();++i) if(s.enemy_hp[i]&&!s.enemy_cooldown[i]&&!mask(static_cast<int>(i)) &&
          intersects(reach,enemy_body(s,i))) {
-        s.enemy_hp[i]=std::max(0,s.enemy_hp[i]-power); s.enemy_cooldown[i]=10; latch(static_cast<int>(i)); s.event=Event::Hit;
+        s.enemy_hp[i]=std::max(0,s.enemy_hp[i]-power); s.enemy_cooldown[i]=enemy_sword_stun; latch(static_cast<int>(i)); s.event=Event::Hit;
         if(!s.enemy_hp[i]) {
             const int reward=region(s.room)>=2?20:10;
             s.coins=std::min(999,s.coins+reward);
@@ -250,7 +255,7 @@ bool strike(State& s,Rect reach,bool projectile,Weapon weapon=Weapon::Arrow) {
             !arrow||(s.has(Cross)&&weapon==Weapon::Arrow);
         if(arrow&&!valid) return true;
         if(valid) {
-            latch(3);s.boss_hp=std::max(0,s.boss_hp-power);s.boss_cooldown=boss_spec(w).cooldown;s.event=Event::Hit;
+            latch(3);s.boss_hp=std::max(0,s.boss_hp-power);s.boss_cooldown=arrow?(w==2?balloon_stun:projectile_stun):enemy_sword_stun;s.event=Event::Hit;
             if(!s.boss_hp) {s.boss_hp=-1;s.bones={};s.event=Event::Chime;announce(s,"BOSS DOWN / TAKE THE KEY");}
             return true;
         }

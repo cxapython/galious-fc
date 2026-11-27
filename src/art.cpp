@@ -292,7 +292,11 @@ void level(Canvas& c,const State& s,const rom::Art* art) {
             }
         }
     }
-    if(s.boss_hp>0)for(int i=0;i<s.boss_hp;++i)fill(c,{157+i*7,40,6,3},violet);
+    if(s.boss_hp>0) {
+        constexpr int meter=70;
+        fill(c,{157,40,meter,3},ink);
+        fill(c,{157,40,std::max(1,meter*s.boss_hp/boss_spec(boss_at(s.room)).hp),3},violet);
+    }
     if(s.room==Room::RescueVault) {
         fill(c,{194,194,26,12},amber);fill(c,{200,186,15,11},pearl);fill(c,{204,183,8,6},gold);
     }
@@ -312,7 +316,7 @@ void level(Canvas& c,const State& s,const rom::Art* art) {
         fill(c,{std::min(width,player_x+32),31,width,195},ink);
     }
     if(!s.hurt||(s.hurt/4)%2==0)
-        hero(c,player_x-off,s.y/unit,s.hero,s.face,s.grounded&&(s.previous&(Left|Right))?1+(player_x/5)%2:0,s.swing,art);
+        hero(c,player_x-off,s.y/unit,s.hero,s.face,s.grounded&&(s.previous&(Left|Right))?1+(player_x/5)%2:0,s.swing>attack_ticks-attack_pose_ticks,art);
     fill(c,{0,0,width,30},ink);
     fill(c,{0,30,width,1},edge);
     auto hud=[&](int x,int y,std::string_view label,Color color) {
