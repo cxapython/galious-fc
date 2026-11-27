@@ -64,7 +64,7 @@ def survey_bank(bank_id, bank):
     }
 
 
-def analyze(path):
+def read_pinned(path):
     # Limit reads even if the wrong file is supplied; do not open anything writable.
     with path.open("rb") as source:
         image = source.read(FILE_SIZE + 1)
@@ -75,6 +75,11 @@ def analyze(path):
         raise ValueError(f"unsupported SHA-256: {observed}")
     if image[:len(HEADER)] != HEADER:
         raise ValueError("unexpected iNES header")
+    return image, observed
+
+
+def analyze(path):
+    image, observed = read_pinned(path)
     prg = image[len(HEADER):]
     footer = prg[-6:]
     vectors = {key: f"0x{int.from_bytes(footer[i:i + 2], 'little'):04X}"

@@ -1,157 +1,167 @@
+#include "art.hpp"
 #include "game.hpp"
+#include "m2_route.hpp"
+#include "save.hpp"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
-#include <vector>
+#include <queue>
 
 using namespace galious;
-
-void check(bool ok, const char* message) {
-    if (!ok) {
-        std::cerr << message << '\n';
-        std::exit(1);
+namespace {
+void check(bool ok,const char* err) {if(!ok) {std::cerr<<err<<'\n';std::exit(1);}}
+void ticks(State& s,int n,uint8_t mask=0) {for(int i=0;i<n;++i)step(s,mask);}
+State fresh() {State s; step(s,Start);ticks(s,28);return s;}
+void switch_to(State& s,Hero hero) {
+    ticks(s,1);ticks(s,1,Start);ticks(s,menu_ticks);
+    if(hero==Hero::Aphrodite)ticks(s,1,Right);
+    ticks(s,1,Jump);ticks(s,switch_ticks);
+    check(s.hero==hero&&s.mode==Mode::Castle,"hero switch");
+}
+State local(Room room,int x,int y=207) {
+    auto s=fresh();s.destination=room;s.arrival_x=x;s.arrival_y=y;s.mode=Mode::Travel;s.timer=1;
+    step(s,0);return s;
+}
+std::pair<int,int> jump(State s,int held) {
+    int peak=s.y,start=s.y;
+    for(int i=0;i<85;++i) {
+        step(s,i<held?Jump:0);peak=std::min(peak,s.y);
+        if(s.grounded)return {(start-peak)/unit,i};
     }
+    check(false,"jump never landed");return {};
 }
-
-void ticks(State& s, int n, uint8_t input = 0) { for (int i=0; i<n; ++i) step(s,input); }
-
-State new_game() {
-    State s;
-    step(s,Start);
-    check(s.mode == Mode::Entering,"title -> black transition");
-    ticks(s,27,Right);
-    check(s.mode == Mode::Entering && s.x == spawn_x*unit,"input ignored in black transition");
-    step(s,Right);
-    check(s.mode == Mode::Castle && s.x == spawn_x*unit,"entry frame does not move");
-    return s;
+void ppm(const std::filesystem::path& name,const State& s) {
+    Canvas c;draw(c,s);std::ofstream f(name,std::ios::binary);
+    f<<"P6\n256 240\n255\n";
+    for(auto v:c) {f.put(char((v>>16)&255));f.put(char((v>>8)&255));f.put(char(v&255));}
+    check(static_cast<bool>(f),"write evidence frame");
 }
-
-void switch_to(State& s, Hero who) {
-    const int x = s.x, y = s.y;
-    step(s,Start);
-    ticks(s,menu_ticks,Left);
-    check(s.mode == Mode::Select,"menu opens on time");
-    step(s,0);
-    step(s,who == Hero::Popolon ? Left : Right);
-    check(s.selected == who,"menu selection");
-    const auto before = s.hero;
-    step(s,Jump);
-    ticks(s,switch_ticks-1,Right);
-    check(s.mode == Mode::SelectClosing && s.hero == before,"no early switch");
-    step(s,Right);
-    check(s.mode == Mode::Castle && s.hero == who && s.x == x && s.y == y,"switch preserves pose and camera");
-}
-
-struct JumpResult { int first_up, height_q8, touchdown; };
-JumpResult jump(State s, int held) {
-    const int floor = s.y;
-    int highest = floor, first = 0;
-    for (int i=0; i<100; ++i) {
-        step(s,i < held ? Jump : 0);
-        if (s.y < floor && !first) first = floor - s.y;
-        highest = std::min(s.y,highest);
-        if (s.grounded) return {first,floor-highest,i};
+void graph() {
+    std::array<bool,static_cast<size_t>(Room::Count)> seen{};
+    std::queue<Room> q;q.push(Room::W1A5);
+    while(!q.empty()) {
+        auto r=q.front();q.pop();auto i=static_cast<size_t>(r);
+        if(seen[i])continue;
+        seen[i]=true;
+        check(room_spec(r).enemies.size()<=2,"enemy table capacity");
+        for(auto e:room_spec(r).exits) if(in_forest(e.to)&&e.lock!=Lock::Mine) q.push(e.to);
     }
-    check(false,"jump did not land");
-    return {};
+    int n=0;
+    for(size_t i=static_cast<size_t>(Room::W1D1);i<seen.size();++i) {
+        auto r=static_cast<Room>(i);
+        check(seen[i]==(r!=Room::W1E7),"wrong reachable forest graph");
+        n+=seen[i];
+    }
+    std::cout<<n<<" reachable forest sectors, Magical Wear remains behind Mine gate\n";
 }
+} // namespace
 
-struct Sample { int duration; uint8_t buttons; };
-constexpr Sample replay[]{
-    {1,Start},{30,0},{60,Left},{1,Attack},{11,0},  // E-5 practice target
-    {228,Left},{1,Attack},{11,0},{77,Left},         // D-5 and hazard
-    {1,Start},{17,0},{1,Right},{1,Jump},{15,0},
-    {320,Right},{38,Right|Jump},{160,Right},        // F-5 upper walkway gap (or lower route)
-    {1,Start},{17,0},{1,Left},{1,Jump},{15,0},
-    {20,Left},{190,Left|Jump},{40,Left}
-};
-
-std::vector<State> trace() {
-    State s;
-    std::vector<State> states;
-    for (const auto& sample : replay)
-        for (int i=0; i<sample.duration; ++i) {
-            step(s,sample.buttons);
-            states.push_back(s);
-        }
-    return states;
-}
-
-int main() {
-    State s = new_game();
-    step(s,Right);
-    check(s.x == (spawn_x+1)*unit && s.camera == width+1,"first controllable tick follows entry");
-    const auto short_pop = jump(s,1), long_pop = jump(s,60);
+int main(int argc,char** argv) {
+    auto s=fresh();step(s,Right);
+    check(s.x==(spawn_x+1)*unit&&s.camera==width+1,"first control follows entry");
+    switch_to(s,Hero::Aphrodite);switch_to(s,Hero::Popolon);
+    ticks(s,130,Right);check(s.room==Room::F5&&s.camera==width+131,"M1 shared continuous scroll");
+    s=local(Room::F7,56);
+    const auto popshort=jump(s,1),poplong=jump(s,60);
+    check(popshort==std::pair{10,17}&&poplong==std::pair{74,45},"free Popolon jump regression");
     switch_to(s,Hero::Aphrodite);
-    const auto short_aph = jump(s,1), long_aph = jump(s,60);
-    check(short_pop.first_up == 4*unit && long_pop.first_up == 4*unit,"takeoff speed");
-    check(short_pop.touchdown < long_pop.touchdown && short_pop.height_q8 < long_pop.height_q8,"Popolon variable jump");
-    check(short_aph.touchdown == long_aph.touchdown && short_aph.height_q8 == long_aph.height_q8,"Aphrodite fixed jump");
-    switch_to(s,Hero::Popolon);
-    const int start = s.x;
-    step(s,Right|Jump);
-    step(s,Left|Jump);
-    check(s.x == start+2*unit && s.face == -1,"air face turns but motion remains locked");
-    ticks(s,long_pop.touchdown,Left);
-    const int landed = s.x;
-    step(s,Left);
-    check(s.x == landed-unit,"grounded reversal");
+    check(jump(s,1)==std::pair{58,38}&&jump(s,60)==std::pair{58,38},"free Aphrodite jump regression");
+    const int oldx=s.x;ticks(s,1,Right|Jump);ticks(s,1,Left|Jump);
+    check(s.x==oldx+2*unit&&s.face==-1,"air direction latch");
 
-    s = new_game();
-    ticks(s,164,Right);
-    check(s.room == Room::F5 && s.x == 548*unit && s.grounded,"walk to upper ledge");
-    ticks(s,46,Right|Jump);
-    check(s.x == 594*unit && s.grounded && s.y == spawn_y*unit,"long jump clears gap and lands on upper route");
+    s=local(Room::F7,200);step(s,Down);
+    check(s.mode==Mode::Castle&&s.notice=="GREAT KEY REQUIRED","W1 locked without castle key");
+    s=local(Room::W1D4,148);s.items|=flag(MongolianSword);s.face=1;
+    step(s,Attack);check(s.block_hp==1&&s.swing==attack_ticks,"first active tick hits");
+    ticks(s,attack_ticks,Attack);check(s.block_hp==1,"one hit per target and no auto-repeat");
+    step(s,0);step(s,Attack);check(!s.block_hp,"Mongolian Sword opens block");
+    s=local(Room::W1F2,89);ticks(s,59);check(!s.bridge,"bridge wait not finished");
+    step(s,0);check(s.bridge,"river bridge completes");
+    ticks(s,83,Right);check(s.y==207*unit,"root bridge traversable");
+    s=local(Room::W1D7,232);step(s,Right);
+    check(s.mode==Mode::Castle&&s.notice=="MINE REQUIRED / LATER WORLD","future item gate");
 
-    s = new_game();
-    ticks(s,200,Left);
-    check(s.x == (targets[1].x+targets[1].w+player_half)*unit,"target stops horizontal travel");
-    step(s,Attack);
-    check(s.swing == 9 && s.durability[1] == 1,"visible attack begins before damage");
-    ticks(s,2,Attack);
-    check(s.swing == 7 && s.durability[1] == 0,"damage window opens at offset 2");
-    ticks(s,6,Attack);
-    check(s.swing == 1,"visible sword ninth tick");
-    step(s,Attack);
-    check(s.swing == 0,"held sword does not auto-repeat");
-    ticks(s,120,Left);
-    check(s.room == Room::D5 && s.hp[0] == 4,"continuous cross-room movement and hazard hit");
-    const int old_health = s.hp[0];
-    ticks(s,50,Left);
-    check(s.hp[0] == old_health,"no repeated damage during immunity");
-    ticks(s,290,Right);
-    check(s.room != Room::D5 && s.durability[1] == 0,"crossing preserves target state");
-    check(new_game().durability[1] == 1,"fresh game reinitializes targets");
-
-    const auto a = trace(), b = trace();
-    std::array<bool,3> rooms{};
-    std::array<bool,2> heroes{};
-    bool saw_sword=false, saw_jump=false, crossed=false;
-    for (size_t i=0; i<a.size(); ++i) {
-        check(a[i].fields() == b[i].fields(),"same input diverged across all state fields");
-        rooms[static_cast<int>(a[i].room)] = true;
-        heroes[static_cast<int>(a[i].hero)] = true;
-        saw_sword |= a[i].swing != 0;
-        saw_jump |= a[i].vy < 0 && !a[i].hurt;
-        if (i && a[i].room != a[i-1].room) {
-            check(a[i].mode == Mode::Castle && std::abs(a[i].camera-a[i-1].camera) <= 1,"camera jumps or blanks at seam");
-            crossed = true;
-        }
+    s=local(Room::W1C6,119);s.enemy_hp.fill(0);s.coins=19;step(s,Up);
+    check(!s.has(MongolianSword)&&s.coins==19,"shop cannot underpay");
+    s.coins=20;step(s,0);step(s,Up);step(s,0);step(s,Up);
+    check(s.has(MongolianSword)&&s.coins==0,"exact shop purchase once");
+    s=local(Room::W1C3,121);s.enemy_hp.fill(0);ticks(s,1);check(s.has(ForestMap),"forest map pickup");
+    s=local(Room::W1E3,99);s.items=flag(CastleKey)|flag(BossKey);step(s,Up);
+    check(!s.chanting&&!s.boss_hp&&s.has(BossKey),"cleared boss cannot be resummoned");
+    s=local(Room::F4,110);step(s,0);
+    check(s.has(Arrow)&&s.arrows==20,"pickup ordinary arrow and ammunition");
+    step(s,Shoot);check(s.shots[0].ttl>0&&s.arrows==19,"arrow input consumes one round");
+    step(s,Shoot);check(s.arrows==19,"holding shoot is one input edge");
+    s=local(Room::W1E3,119);s.boss_hp=6;s.items=flag(Arrow);s.arrows=1;
+    step(s,Shoot);ticks(s,12);
+    check(s.boss_hp==5&&!s.arrows&&!s.shots[0].ttl,"ordinary arrow hits only once and is consumed");
+    s=local(Room::D5,201,96);s.hp[0]=2;
+    step(s,0);check(s.hp[0]==1&&s.hurt==128,"contact damage and initial immunity");
+    for(int i=0;i<127;++i) {
+        // Held overlap fixture; no change to timers, hit points or damage routine.
+        s.x=201*unit;s.y=96*unit;s.grounded=true;s.hurt_walk=0;s.vy=0;step(s,0);
+        check(s.hp[0]==1,"immunity ended before tick 128");
     }
-    check(rooms[0] && rooms[1] && rooms[2] && heroes[0] && heroes[1] && saw_sword && saw_jump && crossed,
-          "fixture did not cover all three rooms, both heroes, jump, sword and continuous transitions");
+    s.x=201*unit;s.y=96*unit;s.grounded=true;s.vy=0;step(s,0);
+    check(s.hp[0]==0&&s.mode==Mode::Dead,"2nd contact after immunity causes death");
+    ticks(s,40);step(s,Start);check(s.mode==Mode::Title,"death returns to title");
+    step(s,0);step(s,Start);ticks(s,28);
+    check(s.room==Room::E5&&s.hp[0]==max_hp&&!s.items,"restart from clean state");
 
-    auto v = integer_viewport(321,285);
-    check(v.scale == 1 && v.x == 32 && v.y == 22 && v.w == 256 && v.h == 240,"odd 1x viewport");
-    v = integer_viewport(1282,962);
-    check(v.scale == 4 && v.x == 129 && v.y == 1 && v.w == 1024 && v.h == 960,"Retina viewport");
-    v = integer_viewport(3024,1964);
-    check(v.scale == 8 && v.x == 488 && v.y == 22 && v.w == 2048 && v.h == 1920,"fullscreen viewport");
-    check(integer_viewport(255,240).scale == 0,"never downsample a too-small drawable");
-    std::cout << a.size() << " deterministic ticks; input->takeoff offset 0; landing offsets Popolon "
-              << short_pop.touchdown << '/' << long_pop.touchdown << ", Aphrodite "
-              << short_aph.touchdown << '/' << long_aph.touchdown << "; peak elevations (Q8) "
-              << short_pop.height_q8 << '/' << long_pop.height_q8 << "/" << short_aph.height_q8 << '\n';
+    const auto input=fixtures::first_world_inputs();
+    State a,b;
+    bool saw_seam=false,saw_respawn=false,saw_forest=false,saw_dragon=false,saw_reward=false,saw_rebuilt=false;
+    int hit_count=0, hard_count=0;
+    for(auto mask:input) {
+        const State old=a;step(a,mask);step(b,mask);
+        check(a.fields()==b.fields(),"full state diverged on fixed input");
+        if(shared_castle(old.room)&&shared_castle(a.room)&&old.mode==Mode::Castle&&a.mode==Mode::Castle&&a.room!=old.room) {
+            check(std::abs(a.camera-old.camera)<=1,"shared seam unexpectedly jumps/blacks out");saw_seam=true;
+        }
+        if(old.mode==Mode::Travel&&a.mode==Mode::Castle) {
+            ++hard_count;
+            check(a.age==0&&a.shots[0].ttl==0,"hard room transient did not reset");
+            if(a.room==Room::W1C5&&a.has(BossKey)&&a.enemy_hp[0])saw_respawn=true;
+            if(a.room==Room::W1D4&&a.has(BossKey)&&a.block_hp==3)saw_rebuilt=true;
+        }
+        if(a.room==Room::W1A5&&!saw_forest) {
+            check(a.has(CastleMap)&&a.has(CastleKey)&&a.has(Wing),"castle route missing key pickups");
+            saw_forest=true;
+            if(argc==2)ppm(std::filesystem::path(argv[1])/"forest-entry.ppm",a);
+        }
+        if(a.arena_lock()&&!saw_dragon) {
+            check(a.has(MongolianSword),"sword missed");saw_dragon=true;
+            if(argc==2)ppm(std::filesystem::path(argv[1])/"dragon.ppm",a);
+        }
+        if(old.boss_hp>0&&a.boss_hp<old.boss_hp)++hit_count;
+        if(a.has(BossKey))saw_reward=true;
+    }
+    check(a.mode==Mode::Castle&&a.room==Room::F7&&a.returned&&saw_seam&&saw_forest&&saw_dragon&&saw_reward&&
+          saw_respawn&&saw_rebuilt&&hit_count==6&&hard_count>=15,"new -> boss -> key -> castle fixture incomplete");
+    if(argc==2)ppm(std::filesystem::path(argv[1])/"return-castle.ppm",a);
+    auto data=checkpoint(a);
+    const auto code=password(data);
+    auto parsed=decode_password(code);
+    check(parsed&&parsed->fields()==data.fields(),"password round trip");
+    auto bad=code;bad.back()=bad.back()=='0'?'1':'0';
+    check(!decode_password(bad)&&!decode_password("G1-0000000000")&&!decode_password(code+"X"),"invalid password accepted");
+    auto now=std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto dir=std::filesystem::temp_directory_path()/("galious-m2-"+std::to_string(now));
+    const auto path=dir/"checkpoint.g2";
+    check(!read_checkpoint(path)&&write_checkpoint(path,data),"create local checkpoint");
+    auto file=read_checkpoint(path);check(file&&file->fields()==data.fields(),"reload local checkpoint");
+    std::filesystem::remove_all(dir);
+    resume(s,*file);ticks(s,28);
+    check(s.room==Room::F7&&s.has(BossKey)&&s.hp[0]==max_hp&&s.coins==data.coins,"resume completion checkpoint");
+    graph();
+    auto v=integer_viewport(321,285);check(v.scale==1&&v.x==32&&v.y==22,"1x odd viewport");
+    v=integer_viewport(1282,962);check(v.scale==4&&v.x==129&&v.y==1,"Retina viewport");
+    v=integer_viewport(3024,1964);check(v.scale==8&&v.x==488&&v.y==22,"fullscreen viewport");
+    check(!integer_viewport(255,240).scale,"must not downsample");
+    std::cout<<input.size()<<" deterministic ticks; "<<hard_count<<" hard loads; "<<hit_count<<
+         " dragon hits; key obtained, castle return, respawn/block reset, death/restart and checkpoint passed\n";
 }

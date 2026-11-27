@@ -20,3 +20,7 @@
 - [SDL2 2.32.10 上游发布与源码](https://github.com/libsdl-org/SDL/releases/tag/release-2.32.10)；vendored M0 构建附上游 zlib 许可告知，具体版本/操作见 [构建说明](../README.md)。依赖源不混入 FC 资产，也不等同于项目或游戏素材的许可。
 - 本轮没有使用 Brain Games 的 MSX 重制代码或资源。若另案采用，单独审查 [GPL v2](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html) 的通知和对应源码等要求，以及每项素材和其他依赖的许可。
 - 权利审查的原始依据：[美国版权局 Circular 61](https://www.copyright.gov/circs/circ61.pdf)、[17 U.S.C. §§102、106](https://www.copyright.gov/title17/92chap1.html#102)。项目的公开发行状态仍为未审查；本轮只做本机开发包。
+
+## M2 验证状态
+
+[单房间只读探针](m2-import-probe.md) 已验证基础布局与图块定义的中间结果，不做图像或资产输出，也不接入 app。上面的合同继续适用；碰撞、状态覆盖和转场未经独立解码验证，不据此启动批量导入。

@@ -3,6 +3,8 @@
 
 #include "art.hpp"
 #include "game.hpp"
+#include "save.hpp"
+#include "sound.hpp"
 
 #include <algorithm>
 #include <array>
@@ -28,6 +30,9 @@ uint8_t keyboard_button(SDL_Scancode key) {
     switch (key) {
         case SDL_SCANCODE_A: case SDL_SCANCODE_LEFT: return Left;
         case SDL_SCANCODE_D: case SDL_SCANCODE_RIGHT: return Right;
+        case SDL_SCANCODE_UP: case SDL_SCANCODE_W: return Up;
+        case SDL_SCANCODE_DOWN: case SDL_SCANCODE_S: return Down;
+        case SDL_SCANCODE_C: return Shoot;
         case SDL_SCANCODE_Z: case SDL_SCANCODE_SPACE: return Jump;
         case SDL_SCANCODE_X: return Attack;
         case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: return Start;
@@ -39,6 +44,9 @@ uint8_t controller_button(Uint8 button) {
     switch (button) {
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return Left;
         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return Right;
+        case SDL_CONTROLLER_BUTTON_DPAD_UP: return Up;
+        case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return Down;
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return Shoot;
         case SDL_CONTROLLER_BUTTON_A: return Jump;
         case SDL_CONTROLLER_BUTTON_B: case SDL_CONTROLLER_BUTTON_X: return Attack;
         case SDL_CONTROLLER_BUTTON_START: return Start;
@@ -101,7 +109,9 @@ public:
         if (!focused_ || !controller_) return bits;
         constexpr std::array buttons{SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT,
                                      SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B,
-                                     SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_START};
+                                     SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_START,
+                                     SDL_CONTROLLER_BUTTON_DPAD_UP,SDL_CONTROLLER_BUTTON_DPAD_DOWN,
+                                     SDL_CONTROLLER_BUTTON_RIGHTSHOULDER};
         for (const auto button : buttons)
             if (SDL_GameControllerGetButton(controller_.get(), button)) bits |= controller_button(button);
         const int x = SDL_GameControllerGetAxis(controller_.get(), SDL_CONTROLLER_AXIS_LEFTX);
@@ -110,6 +120,7 @@ public:
         return bits;
     }
 
+    void clear() {keys_.fill(0);keyboard_=key_pending_=pad_pending_=0;}
     void connect_virtual_for_test(int index) { controller_.reset(SDL_GameControllerOpen(index)); }
     void focus_for_test() { focused_ = true; }
 
@@ -284,11 +295,18 @@ int frontend_check() {
     SDL_JoystickUpdate(); pump();
     step(s,input.next());
     if (s.x != (spawn_x+1)*unit) return SDL_SetError("virtual axis did not move"), report_error("input proof");
+    SDL_JoystickSetVirtualAxis(joy.get(),SDL_CONTROLLER_AXIS_LEFTX,0);
+    if (SDL_JoystickSetVirtualButton(joy.get(),SDL_CONTROLLER_BUTTON_DPAD_DOWN,1)!=0 ||
+        SDL_JoystickSetVirtualButton(joy.get(),SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,1)!=0)
+        return report_error("virtual door/arrow buttons");
+    SDL_JoystickUpdate();pump();
+    if((input.next()&(Down|Shoot))!=(Down|Shoot))
+        return SDL_SetError("Down/RB inputs not mapped"),report_error("input proof");
     joy.reset();
     if (SDL_JoystickDetachVirtual(virtual_id) != 0) return report_error("detach virtual controller");
     pump();
     if (input.next() != 0) return SDL_SetError("disconnected pad left input active"), report_error("input proof");
-    std::puts("keyboard key taps + SDL virtual controller Start/D-pad/A/axis/hotplug passed");
+    std::puts("keyboard key taps + SDL virtual controller Start/D-pad/A/RB/axis/hotplug passed");
     return 0;
 }
 
@@ -299,7 +317,7 @@ int run(int argc, char* argv[]) {
     const bool proving_display = one || option == "--proof-retina";
     uint32_t flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
     if (!one) flags |= SDL_WINDOW_ALLOW_HIGHDPI;
-    Handle<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow("Galious FC - Castle Slice",
+    Handle<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow("Galious FC - Forest Labyrinth",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, one ? 321 : 641, one ? 285 : 481, flags),SDL_DestroyWindow);
     if (!window) return report_error("SDL_CreateWindow");
     SDL_SetWindowMinimumSize(window.get(),width,height);
@@ -313,18 +331,57 @@ int run(int argc, char* argv[]) {
     input.connect();
     State s;
     Canvas canvas;
+    Sound sound;
+    const auto* home=SDL_getenv("HOME");
+    const auto path=home&&*home?std::filesystem::path(home)/"Library/Application Support/local.galiousfc.macos/checkpoint.g2":
+        std::filesystem::path{};
+    auto stored=path.empty()?std::optional<Checkpoint>{}:read_checkpoint(path);
+    auto save=[&] {
+        const auto data=checkpoint(s);
+        if(path.empty()||!write_checkpoint(path,data)) {announce(s,"SAVE FAILED");return;}
+        stored=data;
+        announce(s,"SAVED / F6 COPIES PASSWORD");
+        sound.play(Event::Save);
+    };
+    bool editing=false;
+    std::string code;
+    std::string_view error;
+    auto close_editor=[&] {editing=false;SDL_StopTextInput();input.clear();s.previous=0;};
     draw(canvas,s);
     if (!display.frame(canvas)) return report_error("first frame");
     Uint64 last = SDL_GetPerformanceCounter(), accumulator = 0;
     for (;;) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
-            if (event.type == SDL_QUIT || key_event(event,SDL_SCANCODE_ESCAPE) ||
+            if (event.type == SDL_QUIT || (!editing&&key_event(event,SDL_SCANCODE_ESCAPE)) ||
                 (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE)) return 0;
             if (key_event(event,SDL_SCANCODE_F11)) {
                 const bool fullscreen = SDL_GetWindowFlags(window.get()) & SDL_WINDOW_FULLSCREEN;
                 if (SDL_SetWindowFullscreen(window.get(),fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0)
                     std::fprintf(stderr,"Fullscreen: %s\n",SDL_GetError());
+            }
+            if(editing) {
+                if(key_event(event,SDL_SCANCODE_ESCAPE)) {close_editor();continue;}
+                if(key_event(event,SDL_SCANCODE_RETURN)||key_event(event,SDL_SCANCODE_KP_ENTER)) {
+                    if(auto data=decode_password(code)) {close_editor();resume(s,*data);s.previous=Start;}
+                    else error="INVALID PASSWORD";
+                } else if(key_event(event,SDL_SCANCODE_BACKSPACE)&&!code.empty()) code.pop_back();
+                else if(key_event(event,SDL_SCANCODE_V)&&(event.key.keysym.mod&(KMOD_GUI|KMOD_CTRL))) {
+                    if(char* clip=SDL_GetClipboardText()) {code.assign(clip,std::min<size_t>(std::char_traits<char>::length(clip),13));SDL_free(clip);}
+                } else if(event.type==SDL_TEXTINPUT) {
+                    for(char ch:std::string_view(event.text.text)) if(code.size()<13&&
+                        ((ch>='0'&&ch<='9')||(ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||ch=='-'))
+                        code+=ch>='a'&&ch<='z'?char(ch-'a'+'A'):ch;
+                }
+                continue;
+            }
+            if(key_event(event,SDL_SCANCODE_F9)&&(s.mode==Mode::Title||(s.mode==Mode::Dead&&!s.timer))) {
+                editing=true;code.clear();error={};input.clear();SDL_StartTextInput();continue;
+            }
+            if(key_event(event,SDL_SCANCODE_F5)&&s.mode==Mode::Castle) save();
+            if(key_event(event,SDL_SCANCODE_F6)&&(s.mode==Mode::Castle||stored)) {
+                const auto value=password(s.mode==Mode::Castle?checkpoint(s):*stored);
+                announce(s,!value.empty()&&SDL_SetClipboardText(value.c_str())==0?"PASSWORD COPIED":"COPY FAILED");
             }
             input.event(event);
         }
@@ -332,10 +389,20 @@ int run(int argc, char* argv[]) {
         accumulator += std::min(now-last,frequency/4) * hz;
         last = now;
         while (accumulator >= frequency) {
-            step(s,input.next());
+            if(!editing) {
+                const uint8_t b=input.next();
+                if((b&Down)&&!(s.previous&Down)&&(s.mode==Mode::Title||(s.mode==Mode::Dead&&!s.timer))) {
+                    if(stored) {resume(s,*stored);s.previous=b;}
+                    else {announce(s,"NO CHECKPOINT");step(s,b&~(Start|Jump|Attack));}
+                } else {
+                    step(s,b);
+                    if(s.event==Event::Save) save(); else sound.play(s.event);
+                }
+            }
             accumulator -= frequency;
         }
         draw(canvas,s);
+        if(editing)draw_password(canvas,code,error);
         if (!display.frame(canvas)) return report_error("render frame");
         SDL_Delay(1);
     }
