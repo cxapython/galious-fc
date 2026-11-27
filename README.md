@@ -2,6 +2,8 @@
 
 FC 版《大魔司教ガリウス》的 macOS arm64 原生重制。可从新档走完城堡和五世界，击倒五个 Boss 并救出 Pampers。地图依 FC 关键节点独立编排，默认美术和音效为原创；可从用户自备 ROM 在本机导入已还原的部分。**运行不需要 ROM、模拟器、Homebrew 或网络。**
 
+开发分支的原生 FC 地图需重新导入一次用户的 `[f1]` ROM，见 [原生地图运行与验收](docs/fc-map-runtime.md)。未导入时仍可运行旧 Demo；0.5.0 尚未发布。
+
 ## 安装
 
 iOS 本地交付物是 `dist/GaliousFC-0.4.0-ios-arm64-unsigned.ipa`，附 `.ipa.sha256`，需要另行签名才能在实体设备上安装。ROM 导入见 [Files 导入](docs/re2-ios-import.md)，触屏操作见 [iOS 移植说明](docs/ios-port.md)。以下安装步骤面向 macOS。

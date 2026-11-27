@@ -82,6 +82,21 @@ set_target_properties(GaliousFC PROPERTIES
 )
 target_link_libraries(GaliousFC PRIVATE galious_core galious_rom ${galious_sdl2_target})
 
+# Private iOS variant only. Neither normal packaging script sets this path.
+set(GALIOUS_IOS_BUNDLED_MEDIA "" CACHE FILEPATH "Optional local original-media.cache for a private iOS build")
+if(GALIOUS_IOS_BUNDLED_MEDIA)
+    get_filename_component(media_name "${GALIOUS_IOS_BUNDLED_MEDIA}" NAME)
+    if(NOT galious_ios OR NOT IS_ABSOLUTE "${GALIOUS_IOS_BUNDLED_MEDIA}"
+       OR NOT media_name STREQUAL "original-media.cache"
+       OR NOT EXISTS "${GALIOUS_IOS_BUNDLED_MEDIA}" OR IS_DIRECTORY "${GALIOUS_IOS_BUNDLED_MEDIA}")
+        message(FATAL_ERROR "Private iOS media requires an absolute path to an existing original-media.cache")
+    endif()
+    set_source_files_properties("${GALIOUS_IOS_BUNDLED_MEDIA}" PROPERTIES
+        MACOSX_PACKAGE_LOCATION "Resources/BundledMedia")
+    target_sources(GaliousFC PRIVATE "${GALIOUS_IOS_BUNDLED_MEDIA}")
+    target_compile_definitions(GaliousFC PRIVATE GALIOUS_IOS_BUNDLED_MEDIA=1)
+endif()
+
 if(galious_ios)
     target_sources(GaliousFC PRIVATE src/mobile_controls.cpp src/ios_platform.mm)
     target_compile_definitions(GaliousFC PRIVATE GALIOUS_IOS=1)

@@ -12,7 +12,7 @@ sdl="$root/third_party/SDL2"
 cmake -S "$root" -B "$build" -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
     -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
     -DGALIOUS_USE_SYSTEM_SDL2=OFF "-DGALIOUS_SDL2_SOURCE_DIR=$sdl" \
-    -DBUILD_TESTING=OFF -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+    -DGALIOUS_IOS_BUNDLED_MEDIA= -DBUILD_TESTING=OFF -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
 cmake --build "$build" --config Release --target GaliousFC -j "$(/usr/sbin/sysctl -n hw.logicalcpu)"
 app="$build/Release-iphoneos/GaliousFC.app"
 bin="$app/GaliousFC"

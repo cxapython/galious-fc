@@ -381,17 +381,33 @@ class Session {
 public:
     explicit Session(Window window,const std::filesystem::path& source={}) : window_(std::move(window)), display_(window_.get()) {
         input_.connect();
-        try {apply_media(rom::load_media(path_.parent_path()));}
-        catch(const std::exception& e) {SDL_Log("ROM cache: %s",e.what());}
-        if(!source.empty()) {
-            const auto error=import_rom(source);
-            if(!error.empty())SDL_Log("ROM import: %s",error.c_str());
-        }
-#ifdef GALIOUS_IOS
-        ios_add_import(window_.get(),this,[](void* context,const char* file) {
-            return static_cast<Session*>(context)->import_rom(file);
-        });
+        bool bundled=false;
+#ifdef GALIOUS_IOS_BUNDLED_MEDIA
+        try {
+            std::unique_ptr<char, decltype(&SDL_free)> base(SDL_GetBasePath(),SDL_free);
+            if(base) {
+                auto media=rom::load_media(std::filesystem::path(base.get())/"BundledMedia");
+                if(media.art&&media.sound&&media.map) {
+                    apply_media(std::move(media));
+                    bundled=true;
+                    SDL_Log("Original media source: read-only iOS bundle");
+                }
+            }
+        } catch(const std::exception& e) {SDL_Log("Bundled media: %s",e.what());}
 #endif
+        if(!bundled) {
+            try {apply_media(rom::load_media(path_.parent_path()));}
+            catch(const std::exception& e) {SDL_Log("ROM cache: %s",e.what());}
+            if(!source.empty()) {
+                const auto error=import_rom(source);
+                if(!error.empty())SDL_Log("ROM import: %s",error.c_str());
+            }
+#ifdef GALIOUS_IOS
+            ios_add_import(window_.get(),this,[](void* context,const char* file) {
+                return static_cast<Session*>(context)->import_rom(file);
+            });
+#endif
+        }
         if (!path_.empty()) {
             stored_=read_checkpoint(path_);
             if (!stored_) stored_=read_checkpoint(path_.parent_path()/"checkpoint.g2");

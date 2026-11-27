@@ -32,3 +32,10 @@ ctest --test-dir build --output-on-failure -V
 - 固定 `[f1]` 冷启动 **384 tick**：直接导入与无 ROM 参数缓存重载后的两份状态逐 tick 一致。验证 `$12`、开箱取 `$3A`、`$12 ⇄ $11` 的两次 1 px 跨页、梯路跨行和换人。正常几何和对象更新均参与；**不是通关回放**。旧 Demo 的回放另作为回归。
 - macOS/Cocoa 的 1×、Retina 4×、桌面全屏 8× 像素探针通过。iPhone 17 Pro arm64 模拟器用实际虚拟 Start 进 `$12`、按 Select 写 `checkpoint.fc1`，重启后从标题 Select 读回。开局和读档画面均为 4× 整数像素；与 `$12` 解码渲染比对，屏蔽人物和箱子的小区域后 **46,599/46,599** 背景 RGB 像素相同。不以这项证明前景、HUD 或不同 ROM 运行时刻的逐像素一致。
 - 本机证据目录 `/tmp/galious-fc-stage2/`：`ctest-a.log`、`ctest-b.log`、`pixels/`、`sim-run.log`、`ios-pixels.log`、`ios-opening-landscape.png`、`ios-save-landscape.png`、`ios-resume-landscape.png`。原版素材和截图不入库。
+
+### 打包预检与发布停点
+
+- 常规 IPA 脚本显式清空 `GALIOUS_IOS_BUNDLED_MEDIA`，以免旧 CMake 缓存串入本机资源。内置脚本只在本机用通过白名单的 ROM 生成新版缓存；启动仅在缓存同时包含图、音和地图时选择只读内置资源。
+- 常规及内置 **iPhoneOS arm64 `.app`** 均已构建：`vtool` 为 `IOS`，无签名或 `LC_RPATH`，`otool -L` 只有系统依赖。内置目录多出的唯一文件为 `BundledMedia/original-media.cache`，与本机提取器输出逐字节一致。日志 `dev-regular-audit.log`、`dev-private-audit.log`。
+- 这不是发布验收。未提升版本、未向 `dist/` 写 0.5.0 或校验文件；旧包保留。待补原生五世界通关回放、验证动态地块、特殊门和真实救援段后再打 DMG / 常规 IPA / 内置 IPA。
+- 原路径 [f1] 前后 SHA-256 均为 `4654fdacbdafdcc431d29d0c1ee64889c6dc5d2edc576c892eee32c206d13b9a`。
