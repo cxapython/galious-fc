@@ -1,3 +1,4 @@
+#include "rom_import.hpp"
 #ifndef GALIOUS_IOS
 #define SDL_MAIN_HANDLED
 #endif
@@ -380,14 +381,26 @@ class Session {
 public:
     explicit Session(Window window,const std::filesystem::path& source={}) : window_(std::move(window)), display_(window_.get()) {
         input_.connect();
-        std::string diagnostic;
-        art_=rom::local_art(path_.parent_path(),source,diagnostic);
-        if(!diagnostic.empty())SDL_Log("Artwork: %s",diagnostic.c_str());
-        sound_.import(path_.parent_path(),source);
+        try {apply_media(rom::load_media(path_.parent_path()));}
+        catch(const std::exception& e) {SDL_Log("ROM cache: %s",e.what());}
+        if(!source.empty()) {
+            const auto error=import_rom(source);
+            if(!error.empty())SDL_Log("ROM import: %s",error.c_str());
+        }
+#ifdef GALIOUS_IOS
+        ios_add_import(window_.get(),this,[](void* context,const char* file) {
+            return static_cast<Session*>(context)->import_rom(file);
+        });
+#endif
         if (!path_.empty()) {
             stored_=read_checkpoint(path_);
             if (!stored_) stored_=read_checkpoint(path_.parent_path()/"checkpoint.g2");
         }
+    }
+    ~Session() {
+#ifdef GALIOUS_IOS
+        ios_remove_import(window_.get());
+#endif
     }
     enum class Result { Continue, Quit, Error };
 
@@ -397,6 +410,7 @@ public:
 #ifdef GALIOUS_IOS
         bool active=false;
         const auto generation=ios_lifecycle(active);
+        active=active&&!ios_import_modal(window_.get());
         if (generation!=lifecycle_ || active!=active_) {
             lifecycle_=generation; active_=active;
             reset_touch(); input_.clear();
@@ -432,7 +446,8 @@ public:
                 announce(state_,!value.empty()&&SDL_SetClipboardText(value.c_str())==0?"PASSWORD COPIED":"COPY FAILED");
             }
 #ifdef GALIOUS_IOS
-            if (active_) touch_event(event);
+            if (!active_) continue;
+            touch_event(event);
 #endif
             input_.event(event);
         }
@@ -450,6 +465,15 @@ public:
     }
 
 private:
+    void apply_media(rom::LocalMedia media) {
+        art_=std::move(media.art);
+        sound_.set_original(std::move(media.sound));
+        if(art_) SDL_Log("Original media ready");
+    }
+    std::string import_rom(const std::filesystem::path& source) {
+        try {apply_media(rom::import_media(path_.parent_path(),source));return {};}
+        catch(const std::exception& e){return e.what();}
+    }
     bool can_resume() const { return state_.mode==Mode::Title||(state_.mode==Mode::Dead&&!state_.timer); }
     bool can_save() const { return state_.mode==Mode::Castle||state_.mode==Mode::Ending; }
     void save() {
@@ -507,6 +531,7 @@ private:
 #ifdef GALIOUS_IOS
         if (SDL_GetRendererOutputSize(display_.renderer.get(),&pixel_w_,&pixel_h_)!=0) return false;
         update_layout();
+        ios_show_import(window_.get(),state_.mode==Mode::Title&&!editing_);
         return display_.frame(canvas_,nullptr,&layout_,touches_.held(),!editing_);
 #else
         return display_.frame(canvas_);
@@ -559,7 +584,7 @@ private:
     Sound sound_;
     const std::filesystem::path path_=checkpoint_path();
     std::optional<Checkpoint> stored_;
-    std::optional<rom::Art> art_;
+    std::unique_ptr<rom::Art> art_;
     bool editing_=false;
     std::string code_;
     std::string_view error_;

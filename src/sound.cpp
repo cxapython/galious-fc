@@ -12,10 +12,10 @@ Sound::Sound() {
     if(device_)SDL_PauseAudioDevice(device_,0);
 }
 Sound::~Sound() {if(device_)SDL_CloseAudioDevice(device_);}
-void Sound::import(const std::filesystem::path& support,const std::filesystem::path& source) {
-    std::string diagnostic;
-    original_=rom::local_sound(support,source,diagnostic);
-    if(!diagnostic.empty())SDL_Log("Music: %s",diagnostic.c_str());
+void Sound::set_original(std::optional<rom::SoundBank> original) {
+    if(device_)SDL_ClearQueuedAudio(device_);
+    melody_.start(-1);effects_.start(-1);chirp_.clear();chirp_pos_=0;
+    original_=std::move(original);
 }
 int Sound::VoiceSet::sample(const rom::SoundBank& sound) {
     if(id<0)return 0;

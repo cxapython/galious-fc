@@ -1,5 +1,4 @@
-#include "rom_assets.hpp"
-#include "rom_sound.hpp"
+#include "rom_import.hpp"
 #include <algorithm>
 #include <cassert>
 #include <iostream>
@@ -49,6 +48,19 @@ int main() {
         const auto bad=dir.path/"bad.nes";
         write_private(bad,stub.bytes);
         rejects([&]{read_image(bad);});
+        check(!load_media(dir.path).art,"empty support must fall back");
+        const auto combined=dir.path/"original-media.cache";
+        auto art=std::make_unique<Art>();
+        auto media=pack_art(*art);
+        const auto tracks=pack_scores(SoundBank{});
+        media.insert(media.end(),tracks.begin(),tracks.end());
+        write_cache(combined,"GFMEDIA1\n",media);
+        check(load_media(dir.path).art&&load_media(dir.path).sound,"combined cache did not reload");
+        rejects([&]{import_media(dir.path,bad);});
+        check(read_cache(combined,"GFMEDIA1\n",media.size())==media,"bad ROM overwrote the cache");
+        rejects([&]{import_media(dir.path,combined);});
+        write_cache(combined,"stale\n",media);
+        rejects([&]{load_media(dir.path);});
         std::string diagnostic;
         check(!local_art(dir.path,bad,diagnostic)&&!diagnostic.empty(),"bad ROM must fall back");
         check(!std::filesystem::exists(dir.path/"original-art-v2.cache"),"bad ROM produced cache");

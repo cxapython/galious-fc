@@ -30,8 +30,10 @@ Bytes encode(const Art& art) {
     for(const auto& a:art.castle_flier)add(a);
     return b;
 }
-Art decode(const Bytes& b) {
-    Art art;
+std::unique_ptr<Art> decode(const Bytes& b) {
+    require(b.size()==art_size,"invalid art cache size");
+    auto result=std::make_unique<Art>();
+    auto& art=*result;
     auto at=b.begin();
     const auto read=[&](auto& a, Byte max, bool transparent=false) {
         std::copy_n(at,a.size(),a.begin());at+=a.size();
@@ -43,9 +45,12 @@ Art decode(const Bytes& b) {
     for(auto& a:art.pose)read(a,63,true);
     for(auto& a:art.boss)read(a,63,true);
     for(auto& a:art.castle_flier)read(a,63,true);
-    return art;
+    return result;
 }
 }
+std::size_t art_payload_size() {return art_size;}
+Bytes pack_art(const Art& art) {return encode(art);}
+std::unique_ptr<Art> unpack_art(const Bytes& bytes) {return decode(bytes);}
 
 std::string sha256(const Bytes& bytes) {
     std::array<unsigned char,CC_SHA256_DIGEST_LENGTH> hash{};
@@ -140,14 +145,15 @@ std::array<Byte,64> tile_pixels(const Byte* p) {
     return a;
 }
 
-Art extract_art(const Image& image) {
+std::unique_ptr<Art> extract_art_owned(const Image& image) {
     const auto title=graphics_set(image,6), castle=graphics_set(image,0);
     auto pixels=[](const Patterns& set,int index) {
         if(index<0||index>=Patterns::tile_count||!set.present[index])
             throw std::runtime_error("tile not written by this set: "+std::to_string(index));
         return tile_pixels(set.planar.data()+index*16);
     };
-    Art out;
+    auto result=std::make_unique<Art>();
+    auto& out=*result;
     std::array<Byte,960> names{};
     auto rows=[&](int addr,int x,int y,int count) {
         for(int i=0;i<count;++i)std::copy_n(image.at(6,addr+15*i,15),15,names.begin()+32*(y+i)+x);
@@ -256,7 +262,7 @@ Art extract_art(const Image& image) {
         }
     }
     require(pose==Art::boss_pose_count,"incomplete Boss artwork list");
-    return out;
+    return result;
 }
 
 std::optional<Art> local_art(const std::filesystem::path& support,const std::filesystem::path& source,std::string& diagnostic) {
@@ -265,16 +271,16 @@ std::optional<Art> local_art(const std::filesystem::path& support,const std::fil
     if(!source.empty()) {
         try {
             if(!std::filesystem::exists(path)||!std::filesystem::equivalent(source,path)) {
-                auto art=extract_art(read_image(source));
-                write_cache(path,art_tag,encode(art));
+                auto art=extract_art_owned(read_image(source));
+                write_cache(path,art_tag,encode(*art));
                 diagnostic="Original artwork imported";
-                return art;
+                return std::move(*art);
             }
             diagnostic="Artwork import source aliases cache";
         }catch(const std::exception& e) {diagnostic=e.what();}
     }
     try {
-        if(std::filesystem::exists(path))return decode(read_cache(path,art_tag,art_size));
+        if(std::filesystem::exists(path))return std::move(*decode(read_cache(path,art_tag,art_size)));
     }catch(const std::exception& e) {if(diagnostic.empty())diagnostic=e.what();}
     return {};
 }
@@ -286,7 +292,8 @@ void export_art(const std::filesystem::path& source,const std::filesystem::path&
         require(!std::filesystem::exists(path)||!std::filesystem::equivalent(source,path),"output aliases ROM");
         write_private(path,b);
     };
-    const auto art=extract_art(image);
+    const auto data=extract_art_owned(image);
+    const auto& art=*data;
     write("title-256x240.index",Bytes(art.title.begin(),art.title.end()));
     for(int i=0;i<Art::skin_count;++i) {
         const auto name=i?"world-"+std::to_string(i)+"-metatile-0.index":"castle-metatile-0.index";

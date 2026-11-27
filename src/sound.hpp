@@ -10,7 +10,7 @@ public:
     ~Sound();
     Sound(const Sound&)=delete;
     Sound& operator=(const Sound&)=delete;
-    void import(const std::filesystem::path& support,const std::filesystem::path& source);
+    void set_original(std::optional<rom::SoundBank> original);
     void scene(const State& state);
     void pump();
     bool play(Event event);

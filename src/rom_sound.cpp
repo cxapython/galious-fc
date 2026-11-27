@@ -144,6 +144,14 @@ SoundBank all_scores(const Image& image) {
 }
 }
 
+SoundBank extract_scores(const Image& image) {return all_scores(image);}
+std::size_t score_payload_size() {return payload_size;}
+Bytes pack_scores(const SoundBank& scores) {return encode(scores);}
+SoundBank unpack_scores(const Bytes& bytes) {
+    require(bytes.size()==payload_size,"invalid score cache size");
+    return decode(bytes);
+}
+
 Score score(const Image& image,Byte id) {
     require(std::find(sound_ids.begin(),sound_ids.end(),id)!=sound_ids.end(),"sound ID not yet audited");
     const int address=0x87f4+id*3;

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -45,7 +46,10 @@ struct Art {
     static constexpr int flier_size=32;
     std::array<std::array<Byte,flier_size*flier_size>,2> castle_flier{};
 };
-Art extract_art(const Image& image);
+std::unique_ptr<Art> extract_art_owned(const Image& image);
+std::size_t art_payload_size();
+Bytes pack_art(const Art& art);
+std::unique_ptr<Art> unpack_art(const Bytes& bytes);
 std::optional<Art> local_art(const std::filesystem::path& support,
                              const std::filesystem::path& source, std::string& diagnostic);
 void export_art(const std::filesystem::path& source, const std::filesystem::path& dir);

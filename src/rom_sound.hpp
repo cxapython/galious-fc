@@ -25,6 +25,10 @@ struct Oscillator {
 };
 using SoundBank=std::array<Score,sound_ids.size()>;
 Score score(const Image& image, Byte id);
+SoundBank extract_scores(const Image& image);
+std::size_t score_payload_size();
+Bytes pack_scores(const SoundBank& scores);
+SoundBank unpack_scores(const Bytes& bytes);
 std::optional<SoundBank> local_sound(const std::filesystem::path& support,
                                     const std::filesystem::path& source, std::string& diagnostic);
 void export_sound(const std::filesystem::path& source, const std::filesystem::path& dir);
