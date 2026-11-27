@@ -378,8 +378,11 @@ std::filesystem::path checkpoint_path() {
 // One presentation frame; simulation/event semantics are shared by UIKit and macOS.
 class Session {
 public:
-    explicit Session(Window window) : window_(std::move(window)), display_(window_.get()) {
+    explicit Session(Window window,const std::filesystem::path& source={}) : window_(std::move(window)), display_(window_.get()) {
         input_.connect();
+        std::string diagnostic;
+        art_=rom::local_art(path_.parent_path(),source,diagnostic);
+        if(!diagnostic.empty())SDL_Log("Artwork: %s",diagnostic.c_str());
         if (!path_.empty()) {
             stored_=read_checkpoint(path_);
             if (!stored_) stored_=read_checkpoint(path_.parent_path()/"checkpoint.g2");
@@ -496,7 +499,7 @@ private:
         }
     }
     bool paint() {
-        draw(canvas_,state_);
+        draw(canvas_,state_,art_?&*art_:nullptr);
         if (editing_) draw_password(canvas_,code_,error_);
 #ifdef GALIOUS_IOS
         if (SDL_GetRendererOutputSize(display_.renderer.get(),&pixel_w_,&pixel_h_)!=0) return false;
@@ -553,6 +556,7 @@ private:
     Sound sound_;
     const std::filesystem::path path_=checkpoint_path();
     std::optional<Checkpoint> stored_;
+    std::optional<rom::Art> art_;
     bool editing_=false;
     std::string code_;
     std::string_view error_;
@@ -570,12 +574,12 @@ void ios_frame(void* data) {
     delete session;
     SDL_Quit();
 }
-int run(bool portrait) {
+int run(bool portrait,const std::filesystem::path& source) {
     Window window(SDL_CreateWindow("Galious FC",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,800,480,
         SDL_WINDOW_FULLSCREEN|SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_RESIZABLE),SDL_DestroyWindow);
     if (!window) return report_error("SDL_CreateWindow");
     if (!portrait) ios_prefer_landscape(window.get());
-    auto session=std::make_unique<Session>(std::move(window));
+    auto session=std::make_unique<Session>(std::move(window),source);
     if (!session->ready()) return report_error("first frame");
     if (SDL_iPhoneSetAnimationCallback(session->window(),1,ios_frame,session.get())!=0)
         return report_error("SDL_iPhoneSetAnimationCallback");
@@ -601,7 +605,7 @@ int run(int argc, char* argv[]) {
         if (!display.texture) return report_error("SDL renderer / canvas");
         return argc == 3 ? proof(window.get(),display,one,argv[2]) : 2;
     }
-    Session session(std::move(window));
+    Session session(std::move(window),option=="--rom"&&argc==3?std::filesystem::path(argv[2]):std::filesystem::path{});
     if (!session.ready()) return report_error("first frame");
     for (;;) {
         const auto result=session.frame();
@@ -645,7 +649,7 @@ int main(int argc, char* argv[]) {
 #endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) return report_error("SDL_Init");
 #ifdef GALIOUS_IOS
-    const int code=run(portrait);
+    const int code=run(portrait,argc==3&&std::string_view(argv[1])=="--rom"?std::filesystem::path(argv[2]):std::filesystem::path{});
     if (code) SDL_Quit();
 #else
     const int code=run(argc,argv);

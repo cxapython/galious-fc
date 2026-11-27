@@ -39,6 +39,17 @@ const std::array<std::array<uint8_t, 7>, 41> alphabet{{
     {1,2,4,8,4,2,1},{16,8,4,2,4,8,16}
 }};
 
+void draw_sprite(Canvas& c,const uint8_t* sprite,int w,int h,int center_x,int bottom) {
+    int left=w,right=0,base=0;
+    for(int y=0;y<h;++y)for(int x=0;x<w;++x)if(sprite[y*w+x]!=255) {
+        left=std::min(left,x);right=std::max(right,x);base=y;
+    }
+    const int off_x=center_x-(left+right)/2,off_y=bottom-base-1;
+    for(int y=std::max(0,-off_y);y<h&&y+off_y<height;++y)
+        for(int x=std::max(left,-off_x);x<=right&&x+off_x<width;++x)
+            if(sprite[y*w+x]!=255)c[(y+off_y)*width+x+off_x]=rom::rgb(sprite[y*w+x]);
+}
+
 void text(Canvas& c, int x, int y, std::string_view label, Color color, int size = 1) {
     for (char ch : label) {
         const auto glyph=pixel_glyph(ch);
@@ -59,9 +70,18 @@ void box(Canvas& c, Rect r, Color color) {
     fill(c, {r.x + 1, r.y + 1, r.w - 2, r.h - 2}, ink);
 }
 
-void hero(Canvas& c, int x, int feet, Hero who, int face, int stride, int swing) {
+void hero(Canvas& c, int x, int feet, Hero who, int face, int stride, int swing,const rom::Art* art=nullptr) {
+    if(art) {
+        const auto& pose=art->pose[(who==Hero::Aphrodite?4:0)+(swing?3:stride)];
+        for(int y=0;y<rom::Art::hero_h;++y)for(int i=0;i<rom::Art::hero_w;++i) {
+            const auto px=pose[y*rom::Art::hero_w+(face>0?i:rom::Art::hero_w-1-i)];
+            if(px!=255)fill(c,{x-rom::Art::hero_w/2+i,feet-rom::Art::hero_h+y,1,1},rom::rgb(px));
+        }
+        return;
+    }
     const auto cloth = who == Hero::Popolon ? sea : violet;
     const auto dark = who == Hero::Popolon ? rgb(0x327c7b) : rgb(0x9d526f);
+    if(stride) --stride;
     const int y = feet - player_height;
     fill(c, {x - 5, y + 1, 10, 6}, cloth);
     fill(c, {x - 4, y + 4, 9, 3}, edge);
@@ -117,7 +137,7 @@ void forest_backdrop(Canvas& c,const State& s) {
     }
 }
 
-void level(Canvas& c,const State& s) {
+void level(Canvas& c,const State& s,const rom::Art* art) {
     const auto world=region(s.room);
     const bool forest=world==1;
     if(forest) forest_backdrop(c,s); else if(world==0) backdrop(c,s);
@@ -135,6 +155,12 @@ void level(Canvas& c,const State& s) {
     const auto& space=room_spec(shared_castle(s.room)?Room::E5:s.room);
     auto wall=[&](Rect r,bool split=false){
         const auto [x,y,w,h]=r;
+        if(art&&world>=0&&world<rom::Art::skin_count&&!split) {
+            for(int dy=std::max(0,-y);dy<h&&y+dy<height;++dy)
+                for(int dx=std::max(0,off-x);dx<w&&x-off+dx<width;++dx)
+                    c[(y+dy)*width+x-off+dx]=rom::rgb(art->skin[world][(dy%32)*32+dx%32]);
+            return;
+        }
         const auto surface=forest?rgb(0x567d68):edge;
         fill(c,{x-off,y,w,h},split?amber:forest?rgb(0x3d5350):rock);
         fill(c,{x-off,y,w,2},split?gold:surface);
@@ -193,6 +219,11 @@ void level(Canvas& c,const State& s) {
     for(size_t i=0;i<s.enemy_hp.size();++i) if(s.enemy_hp[i]) {
         const auto [x,y,w,h]=enemy_body(s,i);
         const auto flier=space.enemies[i].kind==EnemyKind::Bat;
+        if(art&&world==0&&flier) {
+            const auto& sprite=art->castle_flier[s.age/8%2];
+            draw_sprite(c,sprite.data(),rom::Art::flier_size,rom::Art::flier_size,x-off+w/2,y+h);
+            continue;
+        }
         fill(c,{x-off,y+5,w,h-5},enemy_color);
         fill(c,{x+3-off,y+(flier?2:0),w-6,7},violet);
         fill(c,{x+4-off,y+5,2,2},ink);
@@ -204,7 +235,21 @@ void level(Canvas& c,const State& s) {
         const Rect seal{76,82,104,64};
         box(c,seal,flash);center(c,109,"THE SEAL AWAKENS",flash);
     }
-    if(s.boss_hp>0&&boss_at(s.room)==1) {
+    if(art&&s.boss_hp>0&&boss_at(s.room)) {
+        const auto boss_sprite=[&](int frame,int x,int y) {
+            draw_sprite(c,art->boss[frame].data(),rom::Art::boss_w,rom::Art::boss_h,x,y);
+        };
+        const auto h=dragon_head(s);
+        const int frame=(s.boss_age/12)&1;
+        constexpr int first[]{0,0,3,5,7,9};
+        if(world==1)for(int i=1;i<=5;++i) {
+            const int x=h.x+h.w/2+(208-h.x-h.w/2)*i/5;
+            const int y=h.y+h.h+(188-h.y-h.h)*i/5;
+            boss_sprite(2,x,y);
+        }
+        if(world==4)for(int i=0;i<7&&i<s.boss_age/10;++i)boss_sprite(8,222-i*20,92+i*11);
+        boss_sprite(first[world]+(world==4?0:frame),h.x+h.w/2,h.y+h.h);
+    } else if(s.boss_hp>0&&boss_at(s.room)==1) {
         auto h=dragon_head(s);
         for(int x=191;x<=233;x+=10) {
             fill(c,{x,148-(x%3)*3,8,43},pearl);
@@ -267,11 +312,20 @@ void level(Canvas& c,const State& s) {
         fill(c,{std::min(width,player_x+32),31,width,195},ink);
     }
     if(!s.hurt||(s.hurt/4)%2==0)
-        hero(c,player_x-off,s.y/unit,s.hero,s.face,s.grounded&&(s.previous&(Left|Right))?(player_x/5)%2:0,s.swing);
+        hero(c,player_x-off,s.y/unit,s.hero,s.face,s.grounded&&(s.previous&(Left|Right))?1+(player_x/5)%2:0,s.swing,art);
     fill(c,{0,0,width,30},ink);
     fill(c,{0,30,width,1},edge);
-    text(c,8,5,"POPOLON",s.hero==Hero::Popolon?sea:muted);
-    text(c,78,5,"APHRODITE",s.hero==Hero::Aphrodite?violet:muted);
+    auto hud=[&](int x,int y,std::string_view label,Color color) {
+        if(!art) {text(c,x,y,label,color);return;}
+        for(char ch:label) {
+            const int k=ch>='0'&&ch<='9'?ch-'0':ch>='A'&&ch<='Z'?ch-'A'+10:-1;
+            if(k>=0)for(int row=0;row<8;++row)for(int col=0;col<8;++col)
+                if(art->glyph[k][row*8+col])fill(c,{x+col,y+row,1,1},color);
+            x+=8;
+        }
+    };
+    hud(art?6:8,5,"POPOLON",s.hero==Hero::Popolon?sea:muted);
+    hud(art?70:78,5,"APHRODITE",s.hero==Hero::Aphrodite?violet:muted);
     for(int i=0;i<max_hp;++i) {
         fill(c,{8+i*6,16,4,5},i<s.hp[0]?sea:rock);fill(c,{78+i*6,16,4,5},i<s.hp[1]?violet:rock);
     }
@@ -316,7 +370,7 @@ std::array<uint8_t,7> pixel_glyph(char ch) {
     return n>=0 ? alphabet[n] : std::array<uint8_t,7>{};
 }
 
-void draw(Canvas& c, const State& s) {
+void draw(Canvas& c, const State& s,const rom::Art* art) {
     if (s.mode == Mode::Entering || s.mode == Mode::Travel) { c.fill(rgb(0)); return; }
     if(s.mode==Mode::Ending) {
         backdrop(c,s);box(c,{16,51,224,148},gold);
@@ -338,6 +392,17 @@ void draw(Canvas& c, const State& s) {
         return;
     }
     if (s.mode == Mode::Title) {
+        if(art) {
+            std::transform(art->title.begin(),art->title.end(),c.begin(),[](auto px){return rom::rgb(px);});
+#ifdef GALIOUS_IOS
+            center(c,171,"START NEW / SELECT CONTINUE",sea);
+#else
+            center(c,171,"ENTER NEW / DOWN CONTINUE",sea);
+            center(c,215,"F9 ENTER PASSWORD",muted);
+#endif
+            if(!s.notice.empty())center(c,228,s.notice,gold);
+            return;
+        }
         backdrop(c, s);
         box(c, {20,43,216,150}, edge);
         center(c, 56, "CASTLE FIELD NOTES", gold);
@@ -358,7 +423,7 @@ void draw(Canvas& c, const State& s) {
         if(!s.notice.empty()) center(c,228,s.notice,gold);
         return;
     }
-    level(c, s);
+    level(c, s, art);
     if(s.mode==Mode::Dead) {box(c,{38,80,180,79},violet);center(c,99,"THE KNIGHT HAS FALLEN",violet);
 #ifdef GALIOUS_IOS
         center(c,121,"START TITLE / SELECT CONTINUE",pearl);
