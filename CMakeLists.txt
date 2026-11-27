@@ -50,7 +50,7 @@ target_compile_features(galious_core PUBLIC cxx_std_17)
 target_include_directories(galious_core PUBLIC src)
 set_target_properties(galious_core PROPERTIES CXX_EXTENSIONS OFF)
 
-add_library(galious_rom STATIC src/rom_assets.cpp src/rom_sound.cpp src/rom_import.cpp src/fc_map.cpp)
+add_library(galious_rom STATIC src/rom_assets.cpp src/rom_sound.cpp src/rom_import.cpp src/fc_map.cpp src/fc_map_cache.cpp src/fc_game.cpp src/fc_save.cpp)
 target_include_directories(galious_rom PUBLIC src)
 target_compile_features(galious_rom PUBLIC cxx_std_17)
 if(NOT galious_ios)

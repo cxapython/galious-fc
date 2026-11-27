@@ -55,11 +55,31 @@ void Sound::scene(const State& s) {
             cue=(feature==Feature::Save||feature==Feature::Revive||feature==Feature::Fairy)?Cue::Shrine:Cue::Castle;
         }
     }
+    this->cue(cue);
+}
+void Sound::scene(const fc::Map& map,const fc::Run& s) {
+    if(!original_||!device_)return;
+    using rom::Cue;
+    Cue scene=Cue::Castle;
+    if(s.mode==Mode::Title)scene=Cue::Title;
+    else if(s.mode==Mode::Entering)scene=Cue::Opening;
+    else if(s.mode==Mode::Dead)scene=Cue::GameOver;
+    else if(s.mode==Mode::Ending)scene=Cue::Ending;
+    else if(s.mode==Mode::Travel&&s.here.world!=s.target.world)scene=Cue::Door;
+    else if(s.service>=0)scene=Cue::Shrine;
+    else if(fc::is_rescue(map,s))scene=Cue::Rescue;
+    else if(s.boss_intro)scene=Cue::BossIntro;
+    else if(s.reward||s.key_visible)scene=Cue::BossClear;
+    else if(s.arena)scene=Cue::Boss;
+    else if(s.here.world)scene=s.has(fc::great_key(s.here.world))?Cue::WorldCleared:Cue::Dungeon;
+    cue(scene);
+}
+void Sound::cue(rom::Cue cue) {
     const int desired=static_cast<int>(cue);
     if(desired!=melody_.id) {
         SDL_ClearQueuedAudio(device_);
         melody_.start(desired);
-        if(cue==Cue::Ending) effects_.start(static_cast<int>(Cue::RescueTouch));
+        if(cue==rom::Cue::Ending) effects_.start(static_cast<int>(rom::Cue::RescueTouch));
     }
 }
 void Sound::pump() {

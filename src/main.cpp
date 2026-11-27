@@ -433,7 +433,7 @@ public:
             }
 #endif
             if (editing_) { edit(event); continue; }
-            if (key_event(event,SDL_SCANCODE_F9)&&can_resume()) {
+            if (!map_&&key_event(event,SDL_SCANCODE_F9)&&can_resume()) {
                 editing_=true; code_.clear(); error_={}; input_.clear();
 #ifdef GALIOUS_IOS
                 reset_touch();
@@ -441,7 +441,7 @@ public:
                 SDL_StartTextInput(); continue;
             }
             if (key_event(event,SDL_SCANCODE_F5)&&can_save()) save();
-            if (key_event(event,SDL_SCANCODE_F6)&&(can_save()||stored_)) {
+            if (!map_&&key_event(event,SDL_SCANCODE_F6)&&(can_save()||stored_)) {
                 const auto value=password(can_save()?checkpoint(state_):*stored_);
                 announce(state_,!value.empty()&&SDL_SetClipboardText(value.c_str())==0?"PASSWORD COPIED":"COPY FAILED");
             }
@@ -466,6 +466,12 @@ public:
 
 private:
     void apply_media(rom::LocalMedia media) {
+        if(media.map) {
+            native_=fc::Run{};
+            stored_native_=fc::read_save(native_path());
+            SDL_Log("Native FC map ready");
+        } else if(media.art) SDL_Log("Re-import [f1] to enable the native FC map");
+        map_=std::move(media.map);
         art_=std::move(media.art);
         sound_.set_original(std::move(media.sound));
         if(art_) SDL_Log("Original media ready");
@@ -474,9 +480,22 @@ private:
         try {apply_media(rom::import_media(path_.parent_path(),source));return {};}
         catch(const std::exception& e){return e.what();}
     }
-    bool can_resume() const { return state_.mode==Mode::Title||(state_.mode==Mode::Dead&&!state_.timer); }
-    bool can_save() const { return state_.mode==Mode::Castle||state_.mode==Mode::Ending; }
+    Mode mode() const {return map_?native_.mode:state_.mode;}
+    bool can_resume() const {return mode()==Mode::Title||(mode()==Mode::Dead&&!(map_?native_.timer:state_.timer));}
+    bool can_save() const {return map_?fc::can_save(native_):state_.mode==Mode::Castle||state_.mode==Mode::Ending;}
+    std::filesystem::path native_path() const {return path_.empty()?path_:path_.parent_path()/"checkpoint.fc1";}
     void save() {
+        if(map_) {
+            if(!fc::can_save(native_))return;
+            const auto data=fc::checkpoint(native_);
+            try {
+                fc::write_save(native_path(),data);
+                stored_native_=data;
+                fc::announce(native_,"CHECKPOINT SAVED");
+                sound_.play(Event::Save);
+            } catch(const std::exception&) {fc::announce(native_,"SAVE FAILED");}
+            return;
+        }
         const auto data=checkpoint(state_);
         if (path_.empty()||!write_checkpoint(path_,data)) {announce(state_,"SAVE FAILED"); return;}
         stored_=data;
@@ -515,6 +534,17 @@ private:
         }
         previous_mobile_=mobile;
 #endif
+        if(map_) {
+            if((bits&Down)&&!(native_.previous&Down)&&can_resume()) {
+                if(stored_native_&&fc::restore(*map_,native_,*stored_native_))sound_.play(Event::Save);
+                else fc::announce(native_,"NO NATIVE CHECKPOINT");
+                native_.previous=bits;
+            } else {
+                fc::step(*map_,native_,bits);
+                if(native_.event==Event::Save) save(); else sound_.play(native_.event);
+            }
+            return;
+        }
         if ((bits&Down)&&!(state_.previous&Down)&&can_resume()) {
             if (stored_) {resume(state_,*stored_);state_.previous=bits;}
             else {announce(state_,"NO CHECKPOINT");step(state_,bits&~(Start|Jump|Attack));}
@@ -524,14 +554,19 @@ private:
         }
     }
     bool paint() {
-        sound_.scene(state_);
+        if(map_) {
+            sound_.scene(*map_,native_);
+            draw_fc(canvas_,*map_,native_,art_.get());
+        } else {
+            sound_.scene(state_);
+            draw(canvas_,state_,art_.get(),true);
+        }
         sound_.pump();
-        draw(canvas_,state_,art_?&*art_:nullptr);
         if (editing_) draw_password(canvas_,code_,error_);
 #ifdef GALIOUS_IOS
         if (SDL_GetRendererOutputSize(display_.renderer.get(),&pixel_w_,&pixel_h_)!=0) return false;
         update_layout();
-        ios_show_import(window_.get(),state_.mode==Mode::Title&&!editing_);
+        ios_show_import(window_.get(),mode()==Mode::Title&&!editing_);
         return display_.frame(canvas_,nullptr,&layout_,touches_.held(),!editing_);
 #else
         return display_.frame(canvas_);
@@ -580,6 +615,9 @@ private:
     Display display_;
     Input input_;
     State state_;
+    fc::Run native_;
+    std::unique_ptr<fc::Map> map_;
+    std::optional<fc::Save> stored_native_;
     Canvas canvas_;
     Sound sound_;
     const std::filesystem::path path_=checkpoint_path();

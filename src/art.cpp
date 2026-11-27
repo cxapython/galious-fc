@@ -137,6 +137,24 @@ void forest_backdrop(Canvas& c,const State& s) {
     }
 }
 
+void draw_hud(Canvas& c,const std::array<int,2>& hp,int coins,int arrows,const rom::Art& original) {
+    const auto* art=&original;
+    auto names=art->hud_names;
+    for(int hero_id=0;hero_id<2;++hero_id)for(int cell=0;cell<8;++cell) {
+        const int col=(hero_id?12:2)+cell;
+        names[32+col]=cell<hp[hero_id]?0x69:0x61;
+        names[64+col]=0x61;
+    }
+    const auto counter=[&](int row,int value) {
+        for(int i=2;i>=0;--i) {names[row*32+23+i]='0'+value%10;value/=10;}
+    };
+    counter(1,coins);counter(2,arrows);
+    constexpr rom::Byte colors[]{0x0f,0x30,0x15,0x27};
+    for(int i=0;i<96;++i)for(int y=0;y<8;++y)for(int x=0;x<8;++x) {
+        const auto pixel=art->hud[names[i]][y*8+x];
+        c[(i/32*8+y)*width+(i%32*8+x)]=rom::rgb(colors[pixel]);
+    }
+}
 void level(Canvas& c,const State& s,const rom::Art* art) {
     const auto world=region(s.room);
     const bool forest=world==1;
@@ -330,21 +348,7 @@ void level(Canvas& c,const State& s,const rom::Art* art) {
     if(!s.hurt||(s.hurt/4)%2==0)
         hero(c,player_x-off,s.y/unit,s.hero,s.face,s.grounded&&(s.previous&(Left|Right))?1+(player_x/5)%2:0,s.swing>attack_ticks-attack_pose_ticks,art);
     if(art) {
-        auto names=art->hud_names;
-        for(int hero_id=0;hero_id<2;++hero_id)for(int cell=0;cell<8;++cell) {
-            const int col=(hero_id?12:2)+cell;
-            names[32+col]=cell<s.hp[hero_id]?0x69:0x61;
-            names[64+col]=0x61;
-        }
-        const auto counter=[&](int row,int value) {
-            for(int i=2;i>=0;--i) {names[row*32+23+i]='0'+value%10;value/=10;}
-        };
-        counter(1,s.coins);counter(2,s.arrows);
-        constexpr rom::Byte colors[]{0x0f,0x30,0x15,0x27};
-        for(int i=0;i<96;++i)for(int y=0;y<8;++y)for(int x=0;x<8;++x) {
-            const auto pixel=art->hud[names[i]][y*8+x];
-            c[(i/32*8+y)*width+(i%32*8+x)]=rom::rgb(colors[pixel]);
-        }
+        draw_hud(c,s.hp,s.coins,s.arrows,*art);
         fill(c,{0,24,width,7},rom::rgb(0x0f));
     } else {
         fill(c,{0,0,width,30},ink);
@@ -396,7 +400,7 @@ std::array<uint8_t,7> pixel_glyph(char ch) {
     return n>=0 ? alphabet[n] : std::array<uint8_t,7>{};
 }
 
-void draw(Canvas& c, const State& s,const rom::Art* art) {
+void draw(Canvas& c, const State& s,const rom::Art* art,bool legacy_label) {
     if (s.mode == Mode::Entering || s.mode == Mode::Travel) { c.fill(rgb(0)); return; }
     if(s.mode==Mode::Ending) {
         if(art) {
@@ -430,8 +434,9 @@ void draw(Canvas& c, const State& s,const rom::Art* art) {
             center(c,171,"START NEW / SELECT CONTINUE",sea);
 #else
             center(c,171,"ENTER NEW / DOWN CONTINUE",sea);
-            center(c,215,"F9 ENTER PASSWORD",muted);
+            if(legacy_label)center(c,215,"F9 ENTER PASSWORD",muted);
 #endif
+            if(legacy_label)center(c,191,"DEMO MAP / REIMPORT FC ROM",gold);
             if(!s.notice.empty())center(c,228,s.notice,gold);
             return;
         }
@@ -452,6 +457,7 @@ void draw(Canvas& c, const State& s,const rom::Art* art) {
         center(c,171,"ENTER NEW / DOWN CONTINUE",sea);
         center(c,215,"F9 ENTER PASSWORD",muted);
 #endif
+        if(legacy_label)center(c,191,"DEMO MAP / IMPORT FC ROM",gold);
         if(!s.notice.empty()) center(c,228,s.notice,gold);
         return;
     }
@@ -479,6 +485,82 @@ void draw(Canvas& c, const State& s,const rom::Art* art) {
     center(c,180,"Z CONFIRM / X CANCEL / UP MAP",muted);
     center(c,192,"C TOOL / DN RING / UP+C WING",sea);
 #endif
+}
+
+void draw_fc(Canvas& c,const fc::Map& map,const fc::Run& s,const rom::Art* art) {
+    if(s.mode==Mode::Title||s.mode==Mode::Ending) {
+        State presentation;
+        presentation.mode=s.mode;presentation.timer=s.timer;presentation.tick=s.tick;presentation.notice=s.notice;
+        draw(c,presentation,art);
+        return;
+    }
+    c.fill(rom::rgb(0x0f));
+    const auto w=s.here.world;
+    const auto bg=map.background(w,fc::layout_variant(map,s),s.here.at.row,s.camera,s.tick);
+    std::transform(bg.begin(),bg.end(),c.begin()+fc::hud_height*width,rom::rgb);
+    const auto& records=map.regions[w].objects;
+    for(const auto& actor:s.actors) {
+        const auto& o=records[actor.record];
+        const int x=actor.x-s.camera,y=actor.y;
+        if(o.id==2||o.id==3) {
+            if(s.has(o.arg))continue;
+            const auto top=actor.open?y-17:y-13;
+            fill(c,{x-8,y-12,16,12},amber);
+            fill(c,{x-8,top,16,4},gold);
+            fill(c,{x-2,y-8,4,4},pearl);
+        } else if(actor.hp&&o.id>=0x10) {
+            if(art&&fc::is_boss(w,o.id)) {
+                const int start=rom::stage_count(rom::boss_art,rom::boss_art+w-1);
+                const int pose=s.boss_age/12%rom::boss_art[w-1].stages;
+                draw_sprite(c,art->boss[start+pose].data(),rom::Art::boss_w,rom::Art::boss_h,
+                            x,y+rom::Art::boss_h/2);
+                fill(c,{157,40,70*actor.hp/std::max(1,o.hp),3},violet);
+            } else {
+                int base=0;
+                const rom::ActorArt* found=nullptr;
+                for(const auto& candidate:rom::enemy_art) {
+                    if(candidate.world==w&&candidate.object==o.id) {found=&candidate;break;}
+                    base+=candidate.stages;
+                }
+                if(art&&found)draw_sprite(c,art->enemy[base+actor.age/12%found->stages].data(),
+                                          rom::Art::enemy_size,rom::Art::enemy_size,x,y+rom::Art::enemy_size/2);
+                else {fill(c,{x-5,y-10,10,9},violet);fill(c,{x-2,y-8,4,2},pearl);}
+            }
+        } else if(o.id==0x0f&&fc::is_rescue(map,s)) {
+            fill(c,{x-4,y-8,8,7},pearl);fill(c,{x-2,y-11,4,4},gold);
+        }
+    }
+    if(s.key_visible)fill(c,{640-s.camera-5,s.key_y-7,10,7},gold);
+    for(const auto& b:s.projectiles)if(b.ttl)fill(c,{b.x-s.camera-3,b.y,7,2},pearl);
+    const auto& at=s.here.at;
+    if(!s.hurt||(s.hurt/4)%2==0)
+        hero(c,at.x-s.camera,at.y,s.hero,s.face,(s.previous&(Left|Right|Up|Down))?1+(s.tick/5)%2:0,
+            s.swing>attack_ticks-attack_pose_ticks,art);
+    if(art)draw_hud(c,s.hp,s.coins,s.arrows,*art);
+    else {
+        text(c,8,5,"POPOLON",sea);text(c,82,5,"APHRODITE",violet);
+        for(int i=0;i<s.hp[0];++i)fill(c,{8+i*6,16,4,5},sea);
+        for(int i=0;i<s.hp[1];++i)fill(c,{82+i*6,16,4,5},violet);
+    }
+    if(!s.notice.empty())center(c,34,s.notice,gold);
+    if(s.service>=0) {
+        const int id=map.regions[w].services[s.service].parameters[0];
+        box(c,{42,141,172,55},gold);
+        center(c,151,id==7?"TRADER":id==8?"CHECKPOINT SHRINE":"SHRINE",gold);
+        if(id==7) {
+            const auto cost=map.regions[w].services[s.service].prices[static_cast<unsigned>(s.hero)];
+            center(c,163,"COST " + std::to_string(cost),sea);
+        }
+        center(c,178,"A: CONFIRM  B: LEAVE",pearl);
+    }
+    if(s.mode==Mode::Select||s.mode==Mode::SelectClosing||s.mode==Mode::SelectOpening) {
+        box(c,{38,130,180,69},gold);center(c,143,"SELECT HERO",gold);
+        text(c,50,162,s.selected==Hero::Popolon?"> POPOLON":"  POPOLON",sea);
+        text(c,130,162,s.selected==Hero::Aphrodite?"> APHRODITE":"  APHRODITE",violet);
+    } else if(s.mode==Mode::Dead) {
+        box(c,{34,83,188,70},violet);center(c,99,"THE KNIGHT HAS FALLEN",violet);
+        center(c,125,"DOWN CONTINUE / START TITLE",pearl);
+    }
 }
 
 void draw_password(Canvas& c,std::string_view code,std::string_view error) {

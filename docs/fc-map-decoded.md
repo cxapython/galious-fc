@@ -61,7 +61,7 @@ shasum -a 256 "$ROM"
 
 ## C++ 地图层与当前验收边界
 
-`src/fc_map.*` 是独立的原生地图读取层，支持六区、候选状态矩阵、原区号、横跨两个页的同屏取图、逐象限碰撞查询、门探针、对象记录和场景调色。输入通过 `rom::read_image` 白名单；没有 ROM 时这个离线工具不生成素材。它目前用于取证工具与测试，**尚未替换 `src/game.cpp`、`src/world.cpp` 的旧玩法路径及存档**。
+`src/fc_map.*` 是独立的原生地图读取层，支持六区、候选状态矩阵、原区号、横跨两个页的同屏取图、逐象限碰撞查询、门探针、对象记录和场景调色。输入通过 `rom::read_image` 白名单；没有 ROM 时这个离线工具不生成素材。第一阶段它仅用于取证工具与测试；[第二阶段原生运行路径](fc-map-runtime.md) 已把它接入 SDL 会话，保留单独标识的旧 Demo 回退。
 
 ```sh
 cmake -S . -B build
@@ -74,4 +74,4 @@ node tools/verify_fc_map.mjs /绝对路径/jsnes/src/index.js "$ROM" local-asset
 - C++ 与 Python 的六区矩阵、页布局、碰撞 SHA 均相同。开局 F160 及跨页 F308/F356 分别对照 PPU nametable、pattern、属性与当时已生效的调色，三帧各 **49,152/49,152** 个背景调色索引完全匹配。此验证不计人物、HUD、模拟器裁切或输出 RGB 差异。日志：`/tmp/galious-fc-map/verify-render.jsonl`；本机画面：`/tmp/galious-fc-map/remake-opening-bg.ppm`、`/tmp/galious-fc-map/original-opening.png`。
 - 已去掉现有 HUD 和同世界出口的攻略坐标显示；旧存档仍使用旧房间枚举，未把旧编号当作 FC 区号迁移。原生地图层的合成测试覆盖邻页、变体、空页、镜头边界和门探针。
 - 桌面 CTest **10/10**；旧地图的 57,211 tick 行程两次运行，控制台结果和五场 Boss/结局的 PPM 哈希均一致。它只证明旧玩法未退化，不是新地图的通关回放。SDL 整数缩放 1×、Retina 4×、全屏 8× 读回逐像素相等，见 `/tmp/galious-fc-map/pixel-proof/`。
-- 未验收项：将原生横行/门条件接入玩法，逐对象激活与道具/Boss/救援脚本，比对转场及存档，重录新布局全篇回放。在完成前不升 0.5.0 或重打三个包。
+- 未验收项：逐对象激活、特殊地块、完整道具/Boss/救援及逐门时序，以及新布局全篇通关回放。第二阶段证据见上文所链运行说明；在通过发布门槛前不升 0.5.0 或重打三个包。

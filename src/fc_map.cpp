@@ -117,7 +117,15 @@ Map decode(const rom::Image& image) {
         require(attrs-definitions==16*rom::metatile_counts[w],"bad FC metatile table span");
         const auto* data=image.at(6,entry,w?8:6);
         z.start={data[1]+256*data[2],data[5],data[4]+hud_height};
+        z.variant_item=byte(image,7,0xc33e + w);
+        z.entry_sector=byte(image,6,doors);
         if(w) {
+            const int chant=word(image,7,0xe73c+2*w);
+            while(byte(image,7,chant+z.chant_size)!=0xff) {
+                require(z.chant_size<z.chant.size(),"oversized FC summon chant");
+                z.chant[z.chant_size]=byte(image,7,chant+z.chant_size);
+                ++z.chant_size;
+            }
             z.arena_lobby={256+data[6],z.height,data[7]+hud_height}; // $E5FC–$E613
             z.return_to_castle={word(image,7,0xd7a6+2*w),byte(image,7,0xd7b3+2*w),
                                 byte(image,7,0xd7b2+2*w)+hud_height};
@@ -141,6 +149,19 @@ Map decode(const rom::Image& image) {
             const int at=word(image,7,0xfb5c+2*w)+slot*5;
             Service service{page,at};
             std::copy_n(image.at(3,at,5),5,service.parameters.begin());
+            if(service.parameters[0]==7) {
+                const int selector=service.parameters[4];
+                const int second=byte(image,7,0xfba2 + selector);
+                for(unsigned hero=0;hero<2;++hero) {
+                    const int encoded=word(image,7,0xfb8f+2*(hero?second:selector));
+                    int bcd=0;
+                    for(int shift=12;shift>=0;shift-=4) {
+                        const int digit=(encoded>>shift)&15;
+                        require(digit<10,"invalid FC service price");bcd=10*bcd+digit;
+                    }
+                    service.prices[hero]=(10000-bcd)%10000;
+                }
+            }
             z.services.push_back(service);
         }
         require(slot<24,"unterminated FC door list");

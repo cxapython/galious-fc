@@ -1,0 +1,72 @@
+#pragma once
+
+#include "fc_map.hpp"
+#include "game.hpp"
+
+namespace galious::fc {
+
+// A play position is not a sector number: sectors can recur in several matrices.
+struct Location {
+    int world{};
+    Anchor at{};
+    bool operator==(const Location& b) const {return world==b.world&&at==b.at;}
+};
+
+enum class DoorLock { None, MissingGreatKey, CastleSeal, ArenaInProgress, MissingFinalKey };
+struct Actor {
+    std::size_t record{};
+    int x{}, y{}, hp{}, stun{}, direction{}, age{};
+    bool open{}, struck{};
+    auto fields() const {return std::tie(record,x,y,hp,stun,direction,age,open,struck);}
+    bool operator==(const Actor& b) const {return fields()==b.fields();}
+};
+struct Run {
+    uint32_t tick{};
+    Mode mode=Mode::Title;
+    Hero hero=Hero::Popolon, selected=Hero::Popolon;
+    Location here{}, target{}, lobby_return{};
+    int camera{}, face=1, timer{}, hurt{}, swing{}, jump_frame=-1, apex=-1, ladder_delay{};
+    bool grounded{}, climbing{};
+    uint8_t previous{};
+    std::array<int,2> hp{{max_hp,max_hp}};
+    std::array<uint8_t,16> inventory{};
+    int coins{}, arrows{};
+    int service=-1, chant_index{}, boss_intro{}, boss_age{}, reward{}, key_y{};
+    bool arena{}, key_visible{};
+    std::vector<Actor> actors;
+    std::array<Bolt,8> projectiles{};
+    Event event=Event::None;
+    std::string_view notice{};
+    int notice_ticks{};
+    bool has(unsigned id) const {return id<128&&(inventory[id/8]&(0x80>>(id%8)));}
+    void gain(unsigned id) {if(id<128)inventory[id/8]|=uint8_t(0x80>>(id%8));}
+    auto fields() const {
+        return std::tie(tick,mode,hero,selected,here,target,lobby_return,camera,face,timer,hurt,swing,jump_frame,apex,ladder_delay,grounded,
+            climbing,previous,hp,inventory,coins,arrows,service,chant_index,boss_intro,boss_age,reward,key_y,arena,key_visible,
+            actors,projectiles,event,notice,notice_ticks);
+    }
+};
+
+constexpr unsigned great_key(int world) {return 0x22+world;}
+unsigned layout_variant(const Map& map,const Run& run);
+void step(const Map& map,Run& run,uint8_t input);
+void announce(Run& run,std::string_view message);
+DoorLock door_lock(const Run& run,const Region& region,const Service& service);
+bool is_boss(int world,int object);
+bool is_rescue(const Map& map,const Run& run);
+
+// Map saves are deliberately separate from the old Room-enum checkpoint.
+struct Save {
+    Location location;
+    Hero hero{};
+    std::array<int,2> hp{};
+    std::array<uint8_t,16> inventory{};
+    int coins{}, arrows{};
+    bool ending{};
+};
+bool can_save(const Run& run);
+Save checkpoint(const Run& run);
+bool restore(const Map& map,Run& run,const Save& saved);
+void write_save(const std::filesystem::path& path,const Save& saved);
+std::optional<Save> read_save(const std::filesystem::path& path);
+} // namespace galious::fc
