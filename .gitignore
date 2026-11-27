@@ -2,3 +2,11 @@ build/
 dist/
 *.dmg
 build-brew/
+__pycache__/
+*.nes
+*.unh
+*.fcm
+*.fm2
+*.mkv
+/local-reference/
+/local-assets/

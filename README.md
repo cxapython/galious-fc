@@ -1,23 +1,21 @@
-# Galious FC · macOS M0
+# Galious FC · macOS M1
 
-《大魔司教ガリウス》FC 版的 macOS arm64 原生重制骨架。当前只创建一个可调整大小的 SDL2 黑窗口；按 `Esc` 或点关闭按钮退出。没有游戏规则、地图、输入映射或 ROM 运行/导入路径。
+FC 版《大魔司教ガリウス》的 macOS arm64 原生重制切片。包含标题、城堡 D-5/E-5/F-5、两名可切换角色和可重复回放的跳跃／剑／碰撞／滚动。地形、人物、字体及效果均为原创占位；运行和测试不需要 ROM 或模拟器。
 
 ## 构建与启动
 
-需 Apple Silicon、macOS 15、Xcode Command Line Tools、CMake 3.20+ 和 make。Python 3.9+ 用于只读检查和离线测试。
+需 Apple Silicon、macOS 15、Xcode Command Line Tools、CMake 3.20+ 和 make。Python 3.9+ 用于 ROM 元数据工具和相应合成测试。
 
 ```sh
-# 首次准备依赖；也可把现成的 SDL2-2.32.10.tar.gz 作为唯一参数传入。
-tools/stage_sdl2.sh
 cmake -S . -B build -G 'Unix Makefiles'
 make -C build -j "$(sysctl -n hw.logicalcpu)"
 ctest --test-dir build --output-on-failure
 open build/GaliousFC.app
 ```
 
-脚本显式从 [SDL2 上游发布](https://github.com/libsdl-org/SDL/releases/tag/release-2.32.10) 取固定版本，先校验发布归档的 SHA-256，再将源放到本机 `third_party/SDL2/`。CMake 不联网，默认优先静态链接该目录，并把 SDL2 上游告知装到 bundle。可改用 `-DGALIOUS_SDL2_SOURCE_DIR=/absolute/path/to/SDL2` 指定另一本地 SDL2 源树。开发 `.app` 构建后本机 ad-hoc 签名，未做 Developer ID 签名、公证或干净机发行验收。
+默认静态链接仓库自带的 [SDL2 2.32.10](https://github.com/libsdl-org/SDL/releases/tag/release-2.32.10)，并附其许可。CMake 不联网；若检出中没有 SDL2 源树，可先运行 `tools/stage_sdl2.sh`（也可传入固定版本归档），或指定 `-DGALIOUS_SDL2_SOURCE_DIR=/absolute/path/to/SDL2`。开发包是本机 ad-hoc 签名，未做公开发行签名、公证或干净机验收。
 
-只有需要已安装版时才用另一构建目录；未放置源码时也会自动尝试已安装的 SDL2 CMake 包。以下明确选系统包，即使已放置源也不使用它：
+开发时可显式选择已安装的 SDL2；这种构建可能有 Homebrew 动态依赖：
 
 ```sh
 cmake -S . -B build-brew -G 'Unix Makefiles' \
@@ -25,25 +23,20 @@ cmake -S . -B build-brew -G 'Unix Makefiles' \
 make -C build-brew -j "$(sysctl -n hw.logicalcpu)"
 ```
 
-Homebrew 路径仅是开发备选，动态链接的产物不得当成无 Homebrew 的发行包。
+## 操作
 
-## M0 验收命令
+| 功能 | 键盘 | SDL 手柄 |
+|---|---|---|
+| 开局／打开换人菜单 | Enter（标题也可用 Z） | Start（标题也可用 A） |
+| 左右移动／菜单选择 | ←/→ 或 A/D | 十字键／左摇杆 |
+| 跳跃／确认 | Z 或空格 | A |
+| 挥剑／取消菜单 | X | B 或 X |
+| 切换无边框全屏／退出 | F11／Esc | — |
 
-```sh
-APP=build/GaliousFC.app
-BIN="$APP/Contents/MacOS/GaliousFC"
-lipo -archs "$BIN"                 # arm64
-vtool -show-build "$BIN"            # minos 15.0
-otool -L "$BIN"                    # vendored 构建应仅依赖系统库/框架
-codesign --verify --strict "$APP"
-"$BIN" --window-probe                # 打印 SDL 窗尺寸、drawable、Cocoa 后端及 shown 标记
-```
+开局在 E-5。左走会碰到训练靶，转向靶并挥剑即可打通；右走到 F-5 可以跳过上层缺口。Popolon 点按和长按跳跃不同，Aphrodite 不受持续时间影响。跨格是连续滚动；被拆除的演示靶不因跨格刷新。
 
-窗口测试需要登录图形会话。`--window-probe` 建立窗口、首次绘制后打印一次，再保留正常关闭行为；不要求 ROM。外部文件的独立哈希与静态统计命令见版本页。
+## 验收与规格
 
-## 目录
-
-- `src/`：SDL2 macOS 空窗口入口。
-- `docs/`：[版本指纹](docs/versions.md) · [城堡/五世界](docs/world-spec.md) · [黄金参考设计](docs/reference-assets.md) · [资产政策](docs/asset-policy.md) · [PRG 初探](docs/rom-data-notes.md)。
-- `tests/`：无 ROM 的合成输入测试。`tools/`：SDL2 准备和版本白名单只读统计。
-- [`PROGRESS.md`](PROGRESS.md)：本机执行及验收记录。
+- [FC `[f1]` 采样与精度](docs/m1-sampling.md) · [M1 窗口／像素／回放证据](docs/m1-evidence/README.md) · [进度](PROGRESS.md)
+- [版本指纹](docs/versions.md) · [城堡和五世界](docs/world-spec.md) · [参考帧设计](docs/reference-assets.md) · [资产政策](docs/asset-policy.md) · [PRG 初探](docs/rom-data-notes.md)
+- `src/game.*`：不依赖 SDL 的 60 Hz 定点核心；`src/main.cpp`：SDL 事件、手柄与渲染呈现；`src/art.*`：256×240 原创图形；`tests/`：回放及合成测试。

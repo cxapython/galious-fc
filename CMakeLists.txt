@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Target macOS architectures")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS version")
-project(GaliousFC VERSION 0.0.1 LANGUAGES C CXX)
+project(GaliousFC VERSION 0.1.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR NOT CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
     message(FATAL_ERROR "GaliousFC currently targets arm64 macOS only")
@@ -33,7 +33,12 @@ else()
     message(STATUS "GaliousFC SDL2: installed (${galious_sdl2_target})")
 endif()
 
-add_executable(GaliousFC MACOSX_BUNDLE src/main.cpp)
+add_library(galious_core STATIC src/game.cpp)
+target_compile_features(galious_core PUBLIC cxx_std_17)
+target_include_directories(galious_core PUBLIC src)
+set_target_properties(galious_core PROPERTIES CXX_EXTENSIONS OFF)
+
+add_executable(GaliousFC MACOSX_BUNDLE src/main.cpp src/art.cpp)
 if(galious_sdl2_is_vendored)
     set(sdl2_notice "${GALIOUS_SDL2_SOURCE_DIR}/LICENSE.txt")
     set_source_files_properties("${sdl2_notice}" PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/Notices/SDL2")
@@ -42,12 +47,12 @@ endif()
 target_compile_features(GaliousFC PRIVATE cxx_std_17)
 set_target_properties(GaliousFC PROPERTIES
     CXX_EXTENSIONS OFF
-    MACOSX_BUNDLE_BUNDLE_NAME "Galious FC (M0)"
+    MACOSX_BUNDLE_BUNDLE_NAME "Galious FC"
     MACOSX_BUNDLE_GUI_IDENTIFIER "local.galiousfc.macos"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-    MACOSX_BUNDLE_BUNDLE_VERSION "1"
+    MACOSX_BUNDLE_BUNDLE_VERSION "2"
 )
-target_link_libraries(GaliousFC PRIVATE ${galious_sdl2_target})
+target_link_libraries(GaliousFC PRIVATE galious_core ${galious_sdl2_target})
 
 # Local ad-hoc bundle signature only; distribution signing is a separate step.
 find_program(GALIOUS_CODESIGN codesign REQUIRED)
@@ -58,6 +63,11 @@ add_custom_command(TARGET GaliousFC POST_BUILD
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(galious_replay_test tests/replay.cpp)
+    target_link_libraries(galious_replay_test PRIVATE galious_core)
+    add_test(NAME deterministic_replay COMMAND galious_replay_test)
+    add_test(NAME sdl_input COMMAND GaliousFC --verify-input)
+    set_tests_properties(sdl_input PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
     find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME inspect_rom_unit COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_inspect_rom.py")
