@@ -41,14 +41,11 @@ const std::array<std::array<uint8_t, 7>, 41> alphabet{{
 
 void text(Canvas& c, int x, int y, std::string_view label, Color color, int size = 1) {
     for (char ch : label) {
-        const int n = ch >= 'A' && ch <= 'Z' ? ch - 'A' : ch >= '0' && ch <= '9' ? ch - '0' + 26
-                      : ch == '-' ? 36 : ch == '/' ? 37 : ch == '.' ? 38 : ch == '<' ? 39 : ch == '>' ? 40 : -1;
-        if (n >= 0) {
-            for (int row = 0; row < 7; ++row)
-                for (int col = 0; col < 5; ++col)
-                    if (alphabet[n][row] & (16 >> col))
-                        fill(c, {x + col * size, y + row * size, size, size}, color);
-        }
+        const auto glyph=pixel_glyph(ch);
+        for (int row = 0; row < 7; ++row)
+            for (int col = 0; col < 5; ++col)
+                if (glyph[row] & (16 >> col))
+                    fill(c, {x + col * size, y + row * size, size, size}, color);
         x += 6 * size;
     }
 }
@@ -285,7 +282,12 @@ void level(Canvas& c,const State& s) {
     text(c,200,16,"R "+std::to_string(s.arrows),sea);
     for(int w=0;w<=5;++w)if(s.has(keys[w]))fill(c,{178+w*3,21,2,3},w?sea:gold);
     fill(c,{0,226,width,14},ink);
-    center(c,230,s.notice.empty()?"Z JUMP  X SWORD  C TOOL  ENTER HERO":s.notice,s.notice.empty()?muted:gold);
+#ifdef GALIOUS_IOS
+    constexpr auto help="A JUMP  B SWORD  SELECT SAVE";
+#else
+    constexpr auto help="Z JUMP  X SWORD  C TOOL  ENTER HERO";
+#endif
+    center(c,230,s.notice.empty()?help:s.notice,s.notice.empty()?muted:gold);
 }
 
 void map_panel(Canvas& c,const State& s) {
@@ -308,6 +310,12 @@ void map_panel(Canvas& c,const State& s) {
 
 }  // namespace
 
+std::array<uint8_t,7> pixel_glyph(char ch) {
+    const int n = ch >= 'A' && ch <= 'Z' ? ch - 'A' : ch >= '0' && ch <= '9' ? ch - '0' + 26
+                  : ch == '-' ? 36 : ch == '/' ? 37 : ch == '.' ? 38 : ch == '<' ? 39 : ch == '>' ? 40 : -1;
+    return n>=0 ? alphabet[n] : std::array<uint8_t,7>{};
+}
+
 void draw(Canvas& c, const State& s) {
     if (s.mode == Mode::Entering || s.mode == Mode::Travel) { c.fill(rgb(0)); return; }
     if(s.mode==Mode::Ending) {
@@ -321,7 +329,11 @@ void draw(Canvas& c, const State& s) {
             center(c,105,"THE CASTLE LIGHTS RETURN",sea);
             center(c,128,"POPOLON AND APHRODITE",pearl);
             center(c,145,"KEEP WATCH OVER THE KINGDOM",pearl);
+#ifdef GALIOUS_IOS
+            center(c,178,s.timer<480?"THE END":"THE END / START TITLE",gold);
+#else
             center(c,178,s.timer<480?"THE END":"THE END / ENTER TITLE",gold);
+#endif
         }
         return;
     }
@@ -330,17 +342,29 @@ void draw(Canvas& c, const State& s) {
         box(c, {20,43,216,150}, edge);
         center(c, 56, "CASTLE FIELD NOTES", gold);
         center(c, 79, "GALIOUS FC", pearl, 3);
+#ifdef GALIOUS_IOS
+        center(c, 111, "IOS / THE FIVE WORLDS", muted);
+#else
         center(c, 111, "MACOS / THE FIVE WORLDS", muted);
+#endif
         hero(c, 110, 151, Hero::Popolon, 1, 0, 0);
         hero(c, 145, 151, Hero::Aphrodite, -1, 0, 0);
-        center(c, 171, "ENTER NEW / DOWN CONTINUE", sea);
-        center(c, 215, "F9 ENTER PASSWORD", muted);
+#ifdef GALIOUS_IOS
+        center(c,171,"START NEW / SELECT CONTINUE",sea);
+#else
+        center(c,171,"ENTER NEW / DOWN CONTINUE",sea);
+        center(c,215,"F9 ENTER PASSWORD",muted);
+#endif
         if(!s.notice.empty()) center(c,228,s.notice,gold);
         return;
     }
     level(c, s);
     if(s.mode==Mode::Dead) {box(c,{38,80,180,79},violet);center(c,99,"THE KNIGHT HAS FALLEN",violet);
+#ifdef GALIOUS_IOS
+        center(c,121,"START TITLE / SELECT CONTINUE",pearl);
+#else
         center(c,121,"ENTER TITLE / DOWN CONTINUE",pearl);
+#endif
         center(c,137,"> OTHER HERO TO ATHENA",pearl);return;}
     if (s.mode == Mode::Castle) return;
     const int panel_w = s.mode == Mode::SelectOpening ? 180 * (menu_ticks-s.timer)/menu_ticks
@@ -351,8 +375,13 @@ void draw(Canvas& c, const State& s) {
     center(c, 143, "SELECT HERO", gold);
     text(c, 50, 162, s.selected == Hero::Popolon ? "> POPOLON" : "  POPOLON", sea);
     text(c, 130, 162, s.selected == Hero::Aphrodite ? "> APHRODITE" : "  APHRODITE", violet);
+#ifdef GALIOUS_IOS
+    center(c,180,"A CONFIRM / B CANCEL / UP MAP",muted);
+    center(c,192,"TOOL / DN RING / UP+TOOL WING",sea);
+#else
     center(c,180,"Z CONFIRM / X CANCEL / UP MAP",muted);
     center(c,192,"C TOOL / DN RING / UP+C WING",sea);
+#endif
 }
 
 void draw_password(Canvas& c,std::string_view code,std::string_view error) {

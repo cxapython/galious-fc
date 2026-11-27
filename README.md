@@ -4,6 +4,8 @@ FC 版《大魔司教ガリウス》的 macOS arm64 原生重制。可从新档�
 
 ## 安装
 
+[iOS 未签名 IPA、触屏操作与模拟器验收](docs/ios-port.md) 单独说明。以下安装步骤面向 macOS。
+
 需要 Apple Silicon Mac 和 macOS 15.0 或更新版本。本地交付物是 `dist/GaliousFC-0.3.0-arm64.dmg` 和同目录的 `SHA-256SUMS`：
 
 ```sh

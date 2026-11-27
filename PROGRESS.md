@@ -77,3 +77,13 @@
 - 2026-11-27 23:47:34 +0800 — 首包只读挂载、临时 HOME、IPv4/IPv6 禁网对照、Retina 和 CoreAudio 冒烟通过。链接清查补上 SDL2 内嵌 HIDAPI 与 yuv2rgb 的 BSD 告知，关闭未使用的 Vulkan 后端；重打包并用最终映像复验。
 
 - 2026-11-27 23:50:24 +0800 — 最终 DMG 734244 字节、SHA-256 a00925d52f790043031c382d8eaa0ba76af5e30e2c5167a01ea3894a782285ba。挂载版通过新档/保存/重开（禁网、禁读 Homebrew 和 ROM 时也通过），两次子进程正常退出；安装拷贝在弹出 DMG 后可启动。复核 arm64、1×/Retina/全屏、虚拟手柄与 CoreAudio；Gatekeeper 分发评估按未公证预期拒绝，未改系统设置。ROM 哈希不变，交付文档和截图齐备；未推送。
+
+## iOS · 0.3.0
+
+- 2026-11-27 23:59:24 +0800 — 从 a76f0be 开始移植；保留未跟踪的 docs/asset-survey.md，不纳入本次提交。通过 DEVELOPER_DIR 定位 Xcode 26.3、iPhoneOS SDK 与已启动的 iOS 26.3 iPhone 17 Pro 模拟器；不切换全局工具链。
+
+- 2026-11-28 00:03:01 +0800 — 共用 Session 帧驱动接入 UIKit display-link；触屏布局、逐指跟踪、G3 沙盒路径与方向 plist 就位；开始真机/模拟器构建和 macOS 回归。
+
+- 2026-11-28 00:09:01 +0800 — device arm64 未签名构建通过；模拟器上用 idb 注入真实触点，Start 开局、Select 写档及重启续档通过。继续补换人、纵向布局、像素块验证，并复验最终包。
+
+- 2026-11-28 00:11:37 +0800 — 最终 IPA 501704 字节，SHA-256 b62e0ecbb478c1cabcf914483b2aed3fd87389b325d2cd0de348a593995804d8。iPhone 17 Pro 模拟器横/竖屏实测：触点开局、换 Aphrodite、保存后冷启动恢复、长按释放、4× 像素块校验；macOS 7/7 与像素复核通过。未安装到实体设备，未推送。

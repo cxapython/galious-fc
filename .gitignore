@@ -10,3 +10,5 @@ __pycache__/
 *.mkv
 /local-reference/
 /local-assets/
+
+*.ipa

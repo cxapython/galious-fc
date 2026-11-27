@@ -1,5 +1,12 @@
+#ifndef GALIOUS_IOS
 #define SDL_MAIN_HANDLED
+#endif
 #include <SDL.h>
+#ifdef GALIOUS_IOS
+#include "ios_platform.hpp"
+#include "mobile_controls.hpp"
+#include <TargetConditionals.h>
+#endif
 
 #include "art.hpp"
 #include "game.hpp"
@@ -9,6 +16,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cmath>
+#include <utility>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -20,6 +29,7 @@ using namespace galious;
 template <typename T, void(*Delete)(T*)>
 using Handle = std::unique_ptr<T, decltype(Delete)>;
 using Controller = Handle<SDL_GameController, SDL_GameControllerClose>;
+using Window = Handle<SDL_Window, SDL_DestroyWindow>;
 
 int report_error(const char* operation) {
     std::fprintf(stderr, "%s: %s\n", operation, SDL_GetError());
@@ -144,18 +154,29 @@ public:
         if (texture && SDL_SetTextureScaleMode(texture.get(), SDL_ScaleModeNearest) != 0) texture.reset();
     }
 
-    bool frame(const Canvas& canvas, const char* capture = nullptr) {
+    bool frame(const Canvas& canvas, const char* capture = nullptr
+#ifdef GALIOUS_IOS
+               , const MobileLayout* mobile = nullptr, uint16_t held = 0, bool overlay = true
+#endif
+    ) {
         int w = 0, h = 0;
         if (SDL_GetRendererOutputSize(renderer.get(), &w, &h) != 0) return false;
         SDL_Rect whole{0, 0, w, h};
         SDL_RenderSetViewport(renderer.get(), &whole);
-        const auto v = integer_viewport(w, h);
+        const auto v =
+#ifdef GALIOUS_IOS
+            mobile ? mobile->canvas :
+#endif
+            integer_viewport(w, h);
         const SDL_Rect dest{v.x,v.y,v.w,v.h};
         if (SDL_SetRenderDrawColor(renderer.get(), 0, 0, 0, 255) != 0 || SDL_RenderClear(renderer.get()) != 0)
             return false;
         if (v.scale && (SDL_UpdateTexture(texture.get(), nullptr, canvas.data(), width * 4) != 0 ||
                         SDL_RenderCopy(renderer.get(), texture.get(), nullptr, &dest) != 0)) return false;
         if (capture && !inspect(canvas,w,h,v,capture)) return false;
+#ifdef GALIOUS_IOS
+        if (mobile && overlay) draw_controls(*mobile,held);
+#endif
         SDL_RenderPresent(renderer.get());
         return true;
     }
@@ -164,6 +185,39 @@ public:
     Handle<SDL_Texture, SDL_DestroyTexture> texture;
 
 private:
+#ifdef GALIOUS_IOS
+    void draw_controls(const MobileLayout& mobile, uint16_t held) {
+        auto* r=renderer.get();
+        SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);
+        for (const auto& button : mobile.buttons) {
+            const auto b=button.rect;
+            if (b.w<10) continue;
+            const int inset=std::max(1,b.w/24);
+            const SDL_Rect box{b.x+inset,b.y+inset,b.w-2*inset,b.h-2*inset};
+            const bool pressed=held&button.bit;
+            SDL_SetRenderDrawColor(r,pressed?46:26,pressed?76:40,pressed?110:58,pressed?232:166);
+            SDL_RenderFillRect(r,&box);
+            SDL_SetRenderDrawColor(r,126,159,196,pressed?234:146);
+            SDL_RenderDrawRect(r,&box);
+            SDL_SetRenderDrawColor(r,button.bit==Jump?120:238,button.bit==Attack?163:236,228,237);
+            const int len=static_cast<int>(button.label.size());
+            const int scale=std::max(1,std::min(b.w/(6*len+6),b.h/13));
+            const int x=b.x+(b.w-(6*len-1)*scale)/2, y=b.y+(b.h-7*scale)/2;
+            for (int i=0; i<len; ++i) {
+                auto glyph=pixel_glyph(button.label[i]);
+                if (button.bit==Up) glyph={4,14,21,4,4,4,4};
+                if (button.bit==Down) glyph={4,4,4,4,21,14,4};
+                for (int row=0; row<7; ++row) for (int col=0; col<5; ++col) {
+                    if (glyph[row]&(16>>col)) {
+                        const SDL_Rect px{x+(6*i+col)*scale,y+row*scale,scale,scale};
+                        SDL_RenderFillRect(r,&px);
+                    }
+                }
+            }
+        }
+        SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE);
+    }
+#endif
     bool inspect(const Canvas& canvas, int w, int h, Viewport v, const char* path) {
         if (v.scale < 1) return SDL_SetError("Drawable too small for proof"), false;
         std::vector<uint32_t> actual(static_cast<size_t>(w)*h);
@@ -188,7 +242,7 @@ private:
     }
 };
 
-bool key_event(SDL_Event& e, SDL_Scancode code) {
+bool key_event(const SDL_Event& e, SDL_Scancode code) {
     return e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.scancode == code;
 }
 
@@ -310,6 +364,226 @@ int frontend_check() {
     return 0;
 }
 
+std::filesystem::path checkpoint_path() {
+#ifdef GALIOUS_IOS
+    std::unique_ptr<char, decltype(&SDL_free)> dir(SDL_GetPrefPath("","local.galiousfc"),SDL_free);
+    return dir ? std::filesystem::path(dir.get())/"checkpoint.g3" : std::filesystem::path{};
+#else
+    const auto* home=SDL_getenv("HOME");
+    return home&&*home ? std::filesystem::path(home)/"Library/Application Support/local.galiousfc.macos/checkpoint.g3"
+                       : std::filesystem::path{};
+#endif
+}
+
+// One presentation frame; simulation/event semantics are shared by UIKit and macOS.
+class Session {
+public:
+    explicit Session(Window window) : window_(std::move(window)), display_(window_.get()) {
+        input_.connect();
+        if (!path_.empty()) {
+            stored_=read_checkpoint(path_);
+            if (!stored_) stored_=read_checkpoint(path_.parent_path()/"checkpoint.g2");
+        }
+    }
+    enum class Result { Continue, Quit, Error };
+
+    bool ready() { return display_.texture && paint(); }
+    SDL_Window* window() const { return window_.get(); }
+    Result frame() {
+#ifdef GALIOUS_IOS
+        bool active=false;
+        const auto generation=ios_lifecycle(active);
+        if (generation!=lifecycle_ || active!=active_) {
+            lifecycle_=generation; active_=active;
+            reset_touch(); input_.clear();
+            SDL_FlushEvents(SDL_FINGERDOWN,SDL_FINGERMOTION);
+            accumulator_=0;
+            last_=SDL_GetPerformanceCounter();
+        }
+        if (SDL_GetRendererOutputSize(display_.renderer.get(),&pixel_w_,&pixel_h_)==0) update_layout();
+#endif
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_QUIT ||
+                (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE)) return Result::Quit;
+#ifndef GALIOUS_IOS
+            if (!editing_&&key_event(event,SDL_SCANCODE_ESCAPE)) return Result::Quit;
+            if (key_event(event,SDL_SCANCODE_F11)) {
+                const bool fullscreen = SDL_GetWindowFlags(window_.get()) & SDL_WINDOW_FULLSCREEN;
+                if (SDL_SetWindowFullscreen(window_.get(),fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0)
+                    std::fprintf(stderr,"Fullscreen: %s\n",SDL_GetError());
+            }
+#endif
+            if (editing_) { edit(event); continue; }
+            if (key_event(event,SDL_SCANCODE_F9)&&can_resume()) {
+                editing_=true; code_.clear(); error_={}; input_.clear();
+#ifdef GALIOUS_IOS
+                reset_touch();
+#endif
+                SDL_StartTextInput(); continue;
+            }
+            if (key_event(event,SDL_SCANCODE_F5)&&can_save()) save();
+            if (key_event(event,SDL_SCANCODE_F6)&&(can_save()||stored_)) {
+                const auto value=password(can_save()?checkpoint(state_):*stored_);
+                announce(state_,!value.empty()&&SDL_SetClipboardText(value.c_str())==0?"PASSWORD COPIED":"COPY FAILED");
+            }
+#ifdef GALIOUS_IOS
+            if (active_) touch_event(event);
+#endif
+            input_.event(event);
+        }
+#ifdef GALIOUS_IOS
+        if (!active_) return Result::Continue;
+#endif
+        const auto now=SDL_GetPerformanceCounter();
+        accumulator_ += std::min(now-last_,frequency_/4) * hz;
+        last_=now;
+        while (accumulator_>=frequency_) {
+            if (!editing_) tick();
+            accumulator_-=frequency_;
+        }
+        return paint() ? Result::Continue : Result::Error;
+    }
+
+private:
+    bool can_resume() const { return state_.mode==Mode::Title||(state_.mode==Mode::Dead&&!state_.timer); }
+    bool can_save() const { return state_.mode==Mode::Castle||state_.mode==Mode::Ending; }
+    void save() {
+        const auto data=checkpoint(state_);
+        if (path_.empty()||!write_checkpoint(path_,data)) {announce(state_,"SAVE FAILED"); return;}
+        stored_=data;
+#ifdef GALIOUS_IOS
+        announce(state_,"CHECKPOINT SAVED");
+#else
+        announce(state_,"SAVED / F6 COPIES PASSWORD");
+#endif
+        sound_.play(Event::Save);
+    }
+    void close_editor() {
+        editing_=false; SDL_StopTextInput(); input_.clear(); state_.previous=0;
+    }
+    void edit(const SDL_Event& event) {
+        if (key_event(event,SDL_SCANCODE_ESCAPE)) {close_editor(); return;}
+        if (key_event(event,SDL_SCANCODE_RETURN)||key_event(event,SDL_SCANCODE_KP_ENTER)) {
+            if (auto data=decode_password(code_)) {close_editor(); resume(state_,*data); state_.previous=Start;}
+            else error_="INVALID PASSWORD";
+        } else if (key_event(event,SDL_SCANCODE_BACKSPACE)&&!code_.empty()) code_.pop_back();
+        else if (key_event(event,SDL_SCANCODE_V)&&(event.key.keysym.mod&(KMOD_GUI|KMOD_CTRL))) {
+            if (char* clip=SDL_GetClipboardText()) {code_.assign(clip,std::min<size_t>(std::char_traits<char>::length(clip),password_size));SDL_free(clip);}
+        } else if (event.type==SDL_TEXTINPUT) {
+            for(char ch:std::string_view(event.text.text)) if (code_.size()<password_size&&
+                ((ch>='0'&&ch<='9')||(ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||ch=='-'))
+                code_+=ch>='a'&&ch<='z'?char(ch-'a'+'A'):ch;
+        }
+    }
+    void tick() {
+        uint8_t bits=input_.next();
+#ifdef GALIOUS_IOS
+        const auto mobile=touches_.consume();
+        bits|=static_cast<uint8_t>(mobile);
+        if ((mobile&mobile_select)&&!(previous_mobile_&mobile_select)) {
+            if (can_resume()) bits|=Down;
+            else if (can_save()) save();
+        }
+        previous_mobile_=mobile;
+#endif
+        if ((bits&Down)&&!(state_.previous&Down)&&can_resume()) {
+            if (stored_) {resume(state_,*stored_);state_.previous=bits;}
+            else {announce(state_,"NO CHECKPOINT");step(state_,bits&~(Start|Jump|Attack));}
+        } else {
+            step(state_,bits);
+            if (state_.event==Event::Save) save(); else sound_.play(state_.event);
+        }
+    }
+    bool paint() {
+        draw(canvas_,state_);
+        if (editing_) draw_password(canvas_,code_,error_);
+#ifdef GALIOUS_IOS
+        if (SDL_GetRendererOutputSize(display_.renderer.get(),&pixel_w_,&pixel_h_)!=0) return false;
+        update_layout();
+        return display_.frame(canvas_,nullptr,&layout_,touches_.held(),!editing_);
+#else
+        return display_.frame(canvas_);
+#endif
+    }
+#ifdef GALIOUS_IOS
+    void reset_touch() {touches_.clear(); previous_mobile_=0;}
+    void update_layout() {
+        int w=0,h=0;
+        SDL_GetWindowSize(window_.get(),&w,&h);
+        if (w<=0 || h<=0 || pixel_w_<=0 || pixel_h_<=0) return;
+        const double sx=static_cast<double>(pixel_w_)/w, sy=static_cast<double>(pixel_h_)/h;
+        const auto insets=ios_safe_insets(window_.get());
+        const int l=static_cast<int>(std::ceil(insets.left*sx)), r=static_cast<int>(std::ceil(insets.right*sx));
+        const int t=static_cast<int>(std::ceil(insets.top*sy)), b=static_cast<int>(std::ceil(insets.bottom*sy));
+        const Rect safe{l,t,std::max(0,pixel_w_-l-r),std::max(0,pixel_h_-t-b)};
+        if (std::tie(safe.x,safe.y,safe.w,safe.h)==std::tie(safe_.x,safe_.y,safe_.w,safe_.h) && ratio_==sx) return;
+        safe_=safe; ratio_=sx;
+        layout_=mobile_layout(safe_,ratio_);
+        reset_touch();
+    }
+    void touch_event(const SDL_Event& e) {
+        using Phase=MobileTouches::Phase;
+        Phase phase;
+        switch (e.type) {
+            case SDL_FINGERDOWN: phase=Phase::Begin; break;
+            case SDL_FINGERMOTION: phase=Phase::Move; break;
+            case SDL_FINGERUP: phase=Phase::End; break;
+            default: return;
+        }
+        if (e.tfinger.windowID!=SDL_GetWindowID(window_.get())) return;
+        const auto bit=mobile_hit(layout_,static_cast<int>(std::floor(e.tfinger.x*pixel_w_)),
+                                         static_cast<int>(std::floor(e.tfinger.y*pixel_h_)));
+        touches_.event(phase,e.tfinger.touchId,e.tfinger.fingerId,bit);
+    }
+    MobileTouches touches_;
+    MobileLayout layout_{};
+    Rect safe_{};
+    double ratio_=0;
+    int pixel_w_=0,pixel_h_=0;
+    uint16_t previous_mobile_=0;
+    bool active_=true;
+    unsigned lifecycle_=0;
+#endif
+    Window window_;
+    Display display_;
+    Input input_;
+    State state_;
+    Canvas canvas_;
+    Sound sound_;
+    const std::filesystem::path path_=checkpoint_path();
+    std::optional<Checkpoint> stored_;
+    bool editing_=false;
+    std::string code_;
+    std::string_view error_;
+    const Uint64 frequency_=SDL_GetPerformanceFrequency();
+    Uint64 last_=SDL_GetPerformanceCounter(), accumulator_=0;
+};
+
+#ifdef GALIOUS_IOS
+void ios_frame(void* data) {
+    auto* session=static_cast<Session*>(data);
+    const auto result=session->frame();
+    if (result==Session::Result::Continue) return;
+    if (result==Session::Result::Error) SDL_LogError(SDL_LOG_CATEGORY_RENDER,"render frame: %s",SDL_GetError());
+    SDL_iPhoneSetAnimationCallback(session->window(),1,nullptr,nullptr);
+    delete session;
+    SDL_Quit();
+}
+int run(bool portrait) {
+    Window window(SDL_CreateWindow("Galious FC",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,800,480,
+        SDL_WINDOW_FULLSCREEN|SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_RESIZABLE),SDL_DestroyWindow);
+    if (!window) return report_error("SDL_CreateWindow");
+    if (!portrait) ios_prefer_landscape(window.get());
+    auto session=std::make_unique<Session>(std::move(window));
+    if (!session->ready()) return report_error("first frame");
+    if (SDL_iPhoneSetAnimationCallback(session->window(),1,ios_frame,session.get())!=0)
+        return report_error("SDL_iPhoneSetAnimationCallback");
+    // SDL2main returns to UIKit's run loop; the display-link owns session updates.
+    session.release();
+    return 0;
+}
+#else
 int run(int argc, char* argv[]) {
     const std::string_view option = argc > 1 ? argv[1] : "";
     const bool one = option == "--proof-1x";
@@ -317,100 +591,41 @@ int run(int argc, char* argv[]) {
     const bool proving_display = one || option == "--proof-retina";
     uint32_t flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
     if (!one) flags |= SDL_WINDOW_ALLOW_HIGHDPI;
-    Handle<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow("Galious FC - Five Worlds",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, one ? 321 : 641, one ? 285 : 481, flags),SDL_DestroyWindow);
+    Window window(SDL_CreateWindow("Galious FC - Five Worlds",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,
+        one ? 321 : 641, one ? 285 : 481, flags),SDL_DestroyWindow);
     if (!window) return report_error("SDL_CreateWindow");
     SDL_SetWindowMinimumSize(window.get(),width,height);
     if (checking_input) return frontend_check();
-    Display display(window.get());
-    if (!display.texture) return report_error("SDL renderer / canvas");
-    if (proving_display) return argc == 3 ? proof(window.get(),display,one,argv[2]) : 2;
-
-    const Uint64 frequency = SDL_GetPerformanceFrequency();
-    Input input;
-    input.connect();
-    State s;
-    Canvas canvas;
-    Sound sound;
-    const auto* home=SDL_getenv("HOME");
-    const auto path=home&&*home?std::filesystem::path(home)/"Library/Application Support/local.galiousfc.macos/checkpoint.g3":
-        std::filesystem::path{};
-    auto stored=path.empty()?std::optional<Checkpoint>{}:read_checkpoint(path);
-    if(!stored&&!path.empty()) stored=read_checkpoint(path.parent_path()/"checkpoint.g2");
-    auto save=[&] {
-        const auto data=checkpoint(s);
-        if(path.empty()||!write_checkpoint(path,data)) {announce(s,"SAVE FAILED");return;}
-        stored=data;
-        announce(s,"SAVED / F6 COPIES PASSWORD");
-        sound.play(Event::Save);
-    };
-    bool editing=false;
-    std::string code;
-    std::string_view error;
-    auto close_editor=[&] {editing=false;SDL_StopTextInput();input.clear();s.previous=0;};
-    draw(canvas,s);
-    if (!display.frame(canvas)) return report_error("first frame");
-    Uint64 last = SDL_GetPerformanceCounter(), accumulator = 0;
+    if (proving_display) {
+        Display display(window.get());
+        if (!display.texture) return report_error("SDL renderer / canvas");
+        return argc == 3 ? proof(window.get(),display,one,argv[2]) : 2;
+    }
+    Session session(std::move(window));
+    if (!session.ready()) return report_error("first frame");
     for (;;) {
-        SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            if (event.type == SDL_QUIT || (!editing&&key_event(event,SDL_SCANCODE_ESCAPE)) ||
-                (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE)) return 0;
-            if (key_event(event,SDL_SCANCODE_F11)) {
-                const bool fullscreen = SDL_GetWindowFlags(window.get()) & SDL_WINDOW_FULLSCREEN;
-                if (SDL_SetWindowFullscreen(window.get(),fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0)
-                    std::fprintf(stderr,"Fullscreen: %s\n",SDL_GetError());
-            }
-            if(editing) {
-                if(key_event(event,SDL_SCANCODE_ESCAPE)) {close_editor();continue;}
-                if(key_event(event,SDL_SCANCODE_RETURN)||key_event(event,SDL_SCANCODE_KP_ENTER)) {
-                    if(auto data=decode_password(code)) {close_editor();resume(s,*data);s.previous=Start;}
-                    else error="INVALID PASSWORD";
-                } else if(key_event(event,SDL_SCANCODE_BACKSPACE)&&!code.empty()) code.pop_back();
-                else if(key_event(event,SDL_SCANCODE_V)&&(event.key.keysym.mod&(KMOD_GUI|KMOD_CTRL))) {
-                    if(char* clip=SDL_GetClipboardText()) {code.assign(clip,std::min<size_t>(std::char_traits<char>::length(clip),password_size));SDL_free(clip);}
-                } else if(event.type==SDL_TEXTINPUT) {
-                    for(char ch:std::string_view(event.text.text)) if(code.size()<password_size&&
-                        ((ch>='0'&&ch<='9')||(ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||ch=='-'))
-                        code+=ch>='a'&&ch<='z'?char(ch-'a'+'A'):ch;
-                }
-                continue;
-            }
-            if(key_event(event,SDL_SCANCODE_F9)&&(s.mode==Mode::Title||(s.mode==Mode::Dead&&!s.timer))) {
-                editing=true;code.clear();error={};input.clear();SDL_StartTextInput();continue;
-            }
-            if(key_event(event,SDL_SCANCODE_F5)&&(s.mode==Mode::Castle||s.mode==Mode::Ending)) save();
-            if(key_event(event,SDL_SCANCODE_F6)&&(s.mode==Mode::Castle||s.mode==Mode::Ending||stored)) {
-                const auto value=password(s.mode==Mode::Castle||s.mode==Mode::Ending?checkpoint(s):*stored);
-                announce(s,!value.empty()&&SDL_SetClipboardText(value.c_str())==0?"PASSWORD COPIED":"COPY FAILED");
-            }
-            input.event(event);
-        }
-        const Uint64 now = SDL_GetPerformanceCounter();
-        accumulator += std::min(now-last,frequency/4) * hz;
-        last = now;
-        while (accumulator >= frequency) {
-            if(!editing) {
-                const uint8_t b=input.next();
-                if((b&Down)&&!(s.previous&Down)&&(s.mode==Mode::Title||(s.mode==Mode::Dead&&!s.timer))) {
-                    if(stored) {resume(s,*stored);s.previous=b;}
-                    else {announce(s,"NO CHECKPOINT");step(s,b&~(Start|Jump|Attack));}
-                } else {
-                    step(s,b);
-                    if(s.event==Event::Save) save(); else sound.play(s.event);
-                }
-            }
-            accumulator -= frequency;
-        }
-        draw(canvas,s);
-        if(editing)draw_password(canvas,code,error);
-        if (!display.frame(canvas)) return report_error("render frame");
+        const auto result=session.frame();
+        if (result==Session::Result::Quit) return 0;
+        if (result==Session::Result::Error) return report_error("render frame");
         SDL_Delay(1);
     }
 }
+#endif
 }  // namespace
 
 int main(int argc, char* argv[]) {
+#ifdef GALIOUS_IOS
+#if TARGET_OS_SIMULATOR
+    // Reproducible portrait smoke test without Simulator window/rotation settings.
+    const bool portrait=argc>1 && std::string_view(argv[1])=="--portrait";
+#else
+    (void)argc; (void)argv;
+    constexpr bool portrait=false;
+#endif
+    SDL_SetHint(SDL_HINT_ORIENTATIONS,portrait?"Portrait":"LandscapeLeft LandscapeRight Portrait PortraitUpsideDown");
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS,"0");
+    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS,"0");
+#else
     SDL_SetMainReady();
     if (argc > 1 && std::string_view(argv[1]) == "--verify-audio") {
         if (SDL_Init(0) != 0) return report_error("SDL_Init");
@@ -427,8 +642,14 @@ int main(int argc, char* argv[]) {
     SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0");
     if (argc > 1 && std::string_view(argv[1]) == "--verify-input")
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+#endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) return report_error("SDL_Init");
-    const int code = run(argc,argv);
+#ifdef GALIOUS_IOS
+    const int code=run(portrait);
+    if (code) SDL_Quit();
+#else
+    const int code=run(argc,argv);
     SDL_Quit();
+#endif
     return code;
 }
