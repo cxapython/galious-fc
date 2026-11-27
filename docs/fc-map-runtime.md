@@ -18,3 +18,17 @@ macOS `GaliousFC --rom <[f1] ROM>` 和 iOS 标题页 Files 共用原导入器。
 | 持久化 | 原生坐标、角色、HP、原版物品位、计数及结局按独立存档读写。 | 拒绝空页/不合法区域/损坏文件；不在 Boss/门厅暂态写普通检查点。 |
 
 **0.5.0 发布门槛仍未通过。** 已移除玩法对旧 Demo 房间表的依赖，但原生五世界路线尚未录成。现有旧地图的全篇回放只算回归；不能用它给 0.5.0 三件套验收。
+
+## 验收记录（2026-11-28）
+
+```sh
+ROM="$HOME/.hermes/cache/scratch/galious/Majou Densetsu 2 - Daimashikyou Galious (J).nes"
+cmake -S . -B build -DGALIOUS_TEST_ROM="$ROM"
+make -C build -j8
+ctest --test-dir build --output-on-failure -V
+```
+
+- 桌面 CTest 两轮 **17/17**。梯路、锁门/返城、对象裁入裁出和持有位、Boss 召唤/奖励/救援、坐标存档、缓存分别用合成夹具；固定 ROM 的额外测试通过 `GALIOUS_TEST_ROM` 显式启用，不在 CI 散布输入。
+- 固定 `[f1]` 冷启动 **384 tick**：直接导入与无 ROM 参数缓存重载后的两份状态逐 tick 一致。验证 `$12`、开箱取 `$3A`、`$12 ⇄ $11` 的两次 1 px 跨页、梯路跨行和换人。正常几何和对象更新均参与；**不是通关回放**。旧 Demo 的回放另作为回归。
+- macOS/Cocoa 的 1×、Retina 4×、桌面全屏 8× 像素探针通过。iPhone 17 Pro arm64 模拟器用实际虚拟 Start 进 `$12`、按 Select 写 `checkpoint.fc1`，重启后从标题 Select 读回。开局和读档画面均为 4× 整数像素；与 `$12` 解码渲染比对，屏蔽人物和箱子的小区域后 **46,599/46,599** 背景 RGB 像素相同。不以这项证明前景、HUD 或不同 ROM 运行时刻的逐像素一致。
+- 本机证据目录 `/tmp/galious-fc-stage2/`：`ctest-a.log`、`ctest-b.log`、`pixels/`、`sim-run.log`、`ios-pixels.log`、`ios-opening-landscape.png`、`ios-save-landscape.png`、`ios-resume-landscape.png`。原版素材和截图不入库。
