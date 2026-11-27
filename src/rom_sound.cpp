@@ -8,7 +8,7 @@
 namespace galious::rom {
 namespace {
 constexpr int bank=4, max_frames=4096, channels=5;
-constexpr char tag[]="GFSCORE2\n";
+constexpr char tag[]="GFSCORE3\n";
 constexpr std::size_t payload_size=sound_ids.size()*channels*(4+4*max_frames);
 void require(bool ok,const char* why) {if(!ok)throw std::runtime_error(why);}
 int le(const Byte* p) {return p[0]+256*p[1];}
@@ -167,7 +167,7 @@ Score score(const Image& image,Byte id) {
 }
 std::optional<SoundBank> local_sound(const std::filesystem::path& support,const std::filesystem::path& source,std::string& diagnostic) {
     if(support.empty())return {};
-    const auto path=support/"original-score-v2.cache";
+    const auto path=support/"original-score-v3.cache";
     if(!source.empty()) {
         try {
             require(!std::filesystem::exists(path)||!std::filesystem::equivalent(path,source),"score cache aliases ROM");
@@ -210,7 +210,7 @@ int Oscillator::sample(const Note& n,unsigned ch) {
 void export_sound(const std::filesystem::path& source,const std::filesystem::path& dir) {
     require(dir.filename()=="local-assets"&&!std::filesystem::is_symlink(dir),"use a private local-assets directory");
     const auto all=all_scores(read_image(source));
-    const auto path=dir/"original-score-v2.cache";
+    const auto path=dir/"original-score-v3.cache";
     require(!std::filesystem::exists(path)||!std::filesystem::equivalent(path,source),"score cache aliases ROM");
     write_cache(path,tag,encode(all));
     auto string=[&](Bytes& b,const char* str){b.insert(b.end(),str,str+4);};

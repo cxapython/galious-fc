@@ -14,9 +14,9 @@ struct Lane {
 };
 struct Score { std::array<Lane,5> channels; };
 enum class Cue : int { Silent=-1, Title, Opening, Castle, Jump, Sword, Hurt, Chest, Pickup,
-                       Dungeon, BossIntro, Boss, BossClear, WorldCleared, Shrine, Door, GameOver, Count };
+                       Dungeon, BossIntro, Boss, BossClear, WorldCleared, Shrine, Door, GameOver, Rescue, Ending, Arrow, Impact, ShrineConfirm, RescueTouch, Count };
 inline constexpr std::array<Byte,static_cast<std::size_t>(Cue::Count)> sound_ids{
-    0x04,0x59,0x61,0x0e,0x1f,0x38,0x41,0x42,0x64,0x4f,0x6d,0x51,0x6a,0x67,0x47,0x78
+    0x04,0x59,0x61,0x0e,0x1f,0x38,0x41,0x42,0x64,0x4f,0x6d,0x51,0x6a,0x67,0x47,0x78,0x75,0x7b,0x23,0x2c,0x44,0x0d
 };
 inline constexpr int sample_rate=24000, samples_per_tick=sample_rate/60;
 struct Oscillator {

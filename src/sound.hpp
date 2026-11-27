@@ -27,7 +27,5 @@ private:
     SDL_AudioDeviceID device_=0;
     std::optional<rom::SoundBank> original_;
     VoiceSet melody_,effects_;
-    std::vector<Sint16> chirp_;
-    std::size_t chirp_pos_=0;
 };
 } // namespace galious
