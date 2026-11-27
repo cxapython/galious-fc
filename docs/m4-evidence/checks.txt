@@ -1,0 +1,62 @@
+GaliousFC-0.3.0-arm64.dmg · M4 excerpts · 2026-11-27 +0800
+a00925d52f790043031c382d8eaa0ba76af5e30e2c5167a01ea3894a782285ba  GaliousFC-0.3.0-arm64.dmg
+
+[Release build / CTest]
+--   SDL_VULKAN                  (Wanted: OFF): OFF
+-- GaliousFC SDL2: vendored static (/Users/chennan/galious-fc/third_party/SDL2)
+1: 3585 deterministic ticks; 18 hard loads; 6 dragon hits; key obtained, castle return, respawn/block reset, death/restart and checkpoint passed
+1/6 Test #1: deterministic_replay .............   Passed    0.12 sec
+2: room counts Castle/W1/W2/W3/W4/W5/Rescue: 29 38 17 15 16 15 3
+2: 34075 fixed ticks; 169 hard loads; 2 switches; 1 death; 2 saves / 1 reload; 1 wrong rite retry; 40 clamped frames; 2 Mine break/rebreak; ending reached
+2/6 Test #2: complete_campaign_replay .........   Passed    0.10 sec
+3/6 Test #3: sdl_input ........................   Passed    0.34 sec
+4/6 Test #4: sdl_audio ........................   Passed    0.25 sec
+5/6 Test #5: inspect_rom_unit .................   Passed    0.16 sec
+6/6 Test #6: probe_room_unit ..................   Passed    0.12 sec
+100% tests passed, 0 tests failed out of 6
+
+[Read-only mount, signature, isolation and UI]
+hdiutil: verify: checksum of "/Users/chennan/galious-fc/dist/GaliousFC-0.3.0-arm64.dmg" is VALID
+/dev/disk8s1 on <temp>/mounted (hfs, local, nodev, nosuid, read-only, noowners, nobrowse, mounted by chennan)
+lrwxr-xr-x@ 1 chennan  staff   13 Nov 27 23:48 Applications -> /Applications
+<temp>/mounted/GaliousFC.app: valid on disk
+Format=app bundle with Mach-O thin (arm64)
+Signature=adhoc
+    minos 15.0
+assessments enabled
+<temp>/mounted/GaliousFC.app: rejected
+spctl execute exit=3
+Notary Ticket Missing
+syspolicy_check distribution exit=70
+/Users/chennan/galious-fc/dist/GaliousFC-0.3.0-arm64.dmg: rejected
+source=no usable signature
+spctl image exit=3
+Window 49926 -> 01-title.png
+Window 49926 -> 02-new-game.png
+G3 checkpoint (32 chars plus LF): <temp>/home-ls/Library/Application Support/local.galiousfc.macos/checkpoint.g3
+Window 49926 -> 03-saved-aphrodite.png
+Escape exited PID 46891
+Window 49927 -> 04-restored-aphrodite.png
+Escape exited PID 46950
+network control 127.0.0.1: unrestricted=0, sandbox=1 (denied)
+network control ::1: unrestricted=0, sandbox=1 (denied)
+sandbox denied a file-read control: cmake
+sandbox denied a file-read control: Majou Densetsu 2 - Daimashikyou Galious (J).nes
+Window 49928 -> 05-offline-title.png
+G3 checkpoint (32 chars plus LF): <temp>/home-offline/Library/Application Support/local.galiousfc.macos/checkpoint.g3
+Window 49928 -> 06-offline-new-and-save.png
+Escape exited PID 46988
+offline first process: exit 0
+Window 49929 -> 07-offline-continued.png
+Escape exited PID 47059
+offline continue process: exit 0
+coreaudio: save tone queued and consumed
+keyboard key taps + SDL virtual controller Start/D-pad/A/RB/axis/hotplug passed
+<temp>/pixels/1x.bmp: drawable=321x285 viewport=32,22 256x240 scale=1; all RGB pixels exact
+<temp>/pixels/retina.bmp: drawable=1282x962 viewport=129,1 1024x960 scale=4; all RGB pixels exact
+<temp>/pixels/title.bmp: drawable=1282x962 viewport=129,1 1024x960 scale=4; all RGB pixels exact
+<temp>/pixels/castle.bmp: drawable=1282x962 viewport=129,1 1024x960 scale=4; all RGB pixels exact
+<temp>/pixels/fullscreen.bmp: drawable=3024x1964 viewport=488,22 2048x1920 scale=8; all RGB pixels exact
+DMG detached normally before copied app launch
+Window 49934 -> 08-copied-title.png
+Escape exited PID 47137

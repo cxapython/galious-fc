@@ -1,27 +1,21 @@
-# Galious FC · macOS M3
+# Galious FC · macOS 安装候选
 
-FC 版《大魔司教ガリウス》的 macOS arm64 原生重制。M3 可从新档走完五世界、击倒五个 Boss 并救出 Pampers。房间拓扑依 FC 关键节点独立编排，美术和音效为原创；运行和测试不需要 ROM 或模拟器。
+FC 版《大魔司教ガリウス》的 macOS arm64 原生重制。可从新档走完城堡和五世界，击倒五个 Boss 并救出 Pampers。地图依 FC 关键节点独立编排，美术和音效为原创。**运行不需要 ROM、模拟器、Homebrew 或网络。**
 
-## 构建与启动
+## 安装
 
-需 Apple Silicon、macOS 15、Xcode Command Line Tools、CMake 3.20+ 和 make。Python 3.9+ 用于 ROM 元数据工具和相应合成测试。
-
-```sh
-cmake -S . -B build -G 'Unix Makefiles'
-make -C build -j "$(sysctl -n hw.logicalcpu)"
-ctest --test-dir build --output-on-failure
-open build/GaliousFC.app
-```
-
-默认静态链接仓库自带的 [SDL2 2.32.10](https://github.com/libsdl-org/SDL/releases/tag/release-2.32.10)，并附其许可。CMake 不联网；若检出中没有 SDL2 源树，可先运行 `tools/stage_sdl2.sh`（也可传入固定版本归档），或指定 `-DGALIOUS_SDL2_SOURCE_DIR=/absolute/path/to/SDL2`。开发包是本机 ad-hoc 签名，未做公开发行签名、公证或干净机验收。
-
-也可显式使用已安装的 SDL2；这种构建可能有 Homebrew 动态依赖：
+需要 Apple Silicon Mac 和 macOS 15.0 或更新版本。本地交付物是 `dist/GaliousFC-0.3.0-arm64.dmg` 和同目录的 `SHA-256SUMS`：
 
 ```sh
-cmake -S . -B build-brew -G 'Unix Makefiles' \
-  -DGALIOUS_USE_SYSTEM_SDL2=ON -DCMAKE_PREFIX_PATH="$(brew --prefix sdl2)"
-make -C build-brew -j "$(sysctl -n hw.logicalcpu)"
+cd dist
+shasum -a 256 -c SHA-256SUMS
 ```
+
+1. 双击 DMG，把 `GaliousFC.app` 拖到映像里的 `Applications`；复制完成后弹出映像。
+2. 在「应用程序」双击 `GaliousFC`，在标题按 Enter 开始。也可以用 `open /Applications/GaliousFC.app` 启动。
+3. 这是自用 **ad-hoc 签名、未公证**的本地包。如果 macOS 阻止打开，先核对上面的 SHA-256；确认来源后，可在「系统设置 → 隐私与安全性」对该应用选择「仍要打开」（如果系统提供）。无需关闭 Gatekeeper。企业管理设备可能不提供例外。
+
+见[版本说明](docs/m4-release-notes.md)、[逐项验收与截图](docs/m4-acceptance.md)和[第三方告知](docs/third-party-notices.md)。
 
 ## 操作
 
@@ -31,18 +25,40 @@ make -C build-brew -j "$(sysctl -n hw.logicalcpu)"
 | 左右移动／菜单选择 | ←/→ 或 A/D | 十字键／左摇杆 |
 | 跳跃／确认 | Z 或空格 | A |
 | 挥剑／取消菜单 | X | B 或 X |
-| 上下门／购买／标题读档 | ↑/↓ 或 W/S | 十字键上／下 |
+| 上下门／购买／标题继续 | ↑/↓ 或 W/S | 十字键上／下 |
 | 副武器（拾取后）；换人菜单循环工具 | C | 右肩键 |
-| 保存／复制密码／输入密码 | F5／F6／F9 | Athena 上键保存 |
+| 保存／复制密码／输入密码 | F5／F6／F9 | Athena 祠处按 ↑ 保存 |
 | 无边框全屏／退出 | F11／Esc | — |
 
-开局在 E-5；落到 F-5 下层取钥匙，再经 F-6、F-7 到 W1。详见[五世界走法、召唤、道具与 G3 存档](docs/m3-implementation.md)。
+开局在 E-5；落到 F-5 下层取钥匙，再经 F-6、F-7 到 W1。详见[五世界走法、召唤与道具](docs/m3-implementation.md)。若 F5–F11 默认触发 macOS 功能，请同按 `Fn`（或 🌐）。
 
-## 验收与规格
+## 存档与密码
 
-- [M3 `[f1]` 采样与证据边界](docs/m3-sampling.md) · [五战、结局及像素验收](docs/m3-evidence/README.md)
+- 进入玩法后，在可操作时按 `F5`；在 Athena 祠前按 ↑ 也可保存。出现 `SAVED / F6 COPIES PASSWORD` 代表写入成功。退出不会自动保存；重启后在标题按 ↓ 继续。
+- 存档为 `~/Library/Application Support/local.galiousfc.macos/checkpoint.g3`，独立于 `.app` 和 DMG。可复制此文件备份；新版可读取旧 `checkpoint.g2`，下次明确保存才写成 G3。移除或更换 `.app` 不会删除存档。
+- `F6` 可复制重制密码；在标题或死亡画面按 `F9`，粘贴密码后按 Enter。密码恢复英雄、道具和进度锚点，不恢复精确站位、敌人或 Boss 临场状态；不是原 FC 密码。
 
-- [M2 补采样](docs/m2-sampling.md) · [回放与像素证据](docs/m2-evidence/README.md) · [样本房间只读探针](docs/m2-import-probe.md) · [进度](PROGRESS.md)
-- [M1 FC `[f1]` 采样](docs/m1-sampling.md) · [M1 窗口／像素／回放证据](docs/m1-evidence/README.md)
-- [版本指纹](docs/versions.md) · [城堡和五世界](docs/world-spec.md) · [参考帧设计](docs/reference-assets.md) · [资产政策](docs/asset-policy.md) · [PRG 初探](docs/rom-data-notes.md)
-- `src/game.*`、`src/world.cpp`：不依赖 SDL 的 60 Hz 核心与房间拓扑；`src/main.cpp`：SDL 事件、手柄与渲染呈现；`src/art.*`／`src/sound.*`：原创图形和合成音效；`tests/`：固定输入回放及合成测试。
+## 从源码构建
+
+需 Apple Silicon、macOS 15+、Xcode Command Line Tools、CMake 3.20+、make。Python 3.9+ 用于 ROM 元数据工具及其测试。
+
+```sh
+cmake -S . -B build -G 'Unix Makefiles'
+make -C build -j "$(sysctl -n hw.logicalcpu)"
+ctest --test-dir build --output-on-failure
+open build/GaliousFC.app
+
+# 从独立的干净 Release 构建目录制作自用 DMG，并校验产物。
+tools/package_dmg.sh
+```
+
+默认使用仓库内的 SDL2 2.32.10；正式打包脚本只允许 vendored 静态 SDL2，且关闭未用的 Vulkan 后端。CMake 不联网。源码树缺失时先用 `tools/stage_sdl2.sh`，也可以传入固定版本的上游原始归档。打包默认用 `/usr/bin/python3` 跑测试；可用 `GALIOUS_PYTHON=/absolute/path/to/python3` 指定其他 Python ≥3.9。开发构建可用 `-DGALIOUS_USE_SYSTEM_SDL2=ON`，但不作为交付包。
+
+## ROM 研究工具与里程碑
+
+- [ROM 导入说明](docs/rom-import.md)：本版没有运行时导入器；源码附带的两个工具仅对用户显式指定的 `[f1]` ROM 做只读核验，不写出素材。
+- M0：[版本指纹](docs/versions.md) · [城堡和五世界](docs/world-spec.md) · [参考帧设计](docs/reference-assets.md) · [资产政策](docs/asset-policy.md) · [PRG 初探](docs/rom-data-notes.md)。
+- M1：[FC `[f1]` 采样](docs/m1-sampling.md) · [垂直切片验收](docs/m1-evidence/README.md)。
+- M2：[补采样](docs/m2-sampling.md) · [城堡和 W1 回放](docs/m2-evidence/README.md) · [样本房间只读探针](docs/m2-import-probe.md)。
+- M3：[五战及转场采样](docs/m3-sampling.md) · [五战、结局及像素验收](docs/m3-evidence/README.md)。
+- M4：[本地安装候选验收](docs/m4-acceptance.md) · [全程进度](PROGRESS.md)。
