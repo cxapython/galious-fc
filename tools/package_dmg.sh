@@ -4,7 +4,7 @@ set -eu
 fail() { printf 'package_dmg: %s\n' "$*" >&2; exit 1; }
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 sdl="$root/third_party/SDL2"
-dist="$root/dist"
+dist=${GALIOUS_DIST_DIR:-"$root/dist"}
 [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ] || fail 'run on an Apple Silicon Mac'
 [ -f "$sdl/CMakeLists.txt" ] && [ -f "$sdl/LICENSE.txt" ] || fail 'vendored SDL2 is missing'
 python=${GALIOUS_PYTHON:-/usr/bin/python3}
@@ -24,7 +24,8 @@ cmake -S "$root" -B "$work/build" -G 'Unix Makefiles' \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DBUILD_TESTING=ON \
     -DGALIOUS_USE_SYSTEM_SDL2=OFF "-DGALIOUS_SDL2_SOURCE_DIR=$sdl" \
-    "-DPython3_EXECUTABLE=$python" -DSDL_VULKAN=OFF
+    "-DPython3_EXECUTABLE=$python" -DSDL_VULKAN=OFF \
+    "-DGALIOUS_TEST_ROM=${GALIOUS_TEST_ROM:-}"
 /usr/bin/make -C "$work/build" -j "$(/usr/sbin/sysctl -n hw.logicalcpu)"
 ctest --test-dir "$work/build" --output-on-failure --verbose
 app="$work/build/GaliousFC.app"

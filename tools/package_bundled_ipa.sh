@@ -7,7 +7,7 @@ rom=$1
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 build="$root/build/ios-bundled-device"
 assets="$root/local-assets/ios-bundled"
-dist="$root/dist"
+dist=${GALIOUS_DIST_DIR:-"$root/dist"}
 sdl="$root/third_party/SDL2"
 [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ] || fail 'run on an Apple Silicon Mac'
 /usr/bin/xcrun --sdk iphoneos --show-sdk-path >/dev/null || fail 'select full Xcode via DEVELOPER_DIR'
