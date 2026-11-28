@@ -512,6 +512,10 @@ void draw_fc(Canvas& c,const fc::Map& map,const fc::Run& s,const rom::Art* art) 
             fill(c,{x-8,y-12,16,12},amber);
             fill(c,{x-8,top,16,4},gold);
             fill(c,{x-2,y-8,4,4},pearl);
+        } else if(actor.hp&&o.id>=5&&o.id<=10) {
+            const bool ammo=o.id<=7;
+            fill(c,{x-4,y-9,8,6},ammo?amber:gold);
+            fill(c,{x-2,y-8,4,2},pearl);
         } else if(actor.hp&&o.id>=0x10) {
             if(art&&fc::is_boss(w,o.id)) {
                 const int start=rom::stage_count(rom::boss_art,rom::boss_art+w-1);
@@ -536,6 +540,14 @@ void draw_fc(Canvas& c,const fc::Map& map,const fc::Run& s,const rom::Art* art) 
     }
     if(s.key_visible)fill(c,{640-s.camera-5,s.key_y-7,10,7},gold);
     for(const auto& b:s.projectiles)if(b.ttl)fill(c,{b.x-s.camera-3,b.y,7,2},pearl);
+    for(const auto& t:s.tools)if(t.kind!=fc::ToolShot::None) {
+        const int x=t.x-s.camera,y=t.y256>>8;
+        if(t.kind==fc::ToolShot::Blast) {
+            const auto radius=3+(t.age%16)/2;
+            fill(c,{x-radius,y-1,2*radius+1,3},pearl);
+            fill(c,{x-1,y-radius,3,2*radius+1},gold);
+        } else fill(c,{x-3,y-3,7,6},t.kind==fc::ToolShot::Balloon?amber:gold);
+    }
     const auto& at=s.here.at;
     if(!s.hurt||(s.hurt/4)%2==0)
         hero(c,at.x-s.camera,at.y,s.hero,s.face,(s.previous&(Left|Right|Up|Down))?1+(s.tick/5)%2:0,

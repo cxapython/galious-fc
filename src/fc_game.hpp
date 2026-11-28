@@ -25,6 +25,16 @@ struct MovingLift {
     Anchor at;
     bool operator==(const MovingLift& rhs) const {return id==rhs.id&&direction==rhs.direction&&at==rhs.at;}
 };
+constexpr int balloon_item=0x1e, mine_item=0x1d, arrow_bundle=0x21;
+constexpr bool is_subweapon(int id) {return id==balloon_item||id==mine_item;}
+enum class ToolShot { None, Balloon, Mine, Blast };
+struct ToolProjectile {
+    ToolShot kind{};
+    int x{}, y256{}, vy256{}, age{};
+    bool armed{};
+    auto fields() const {return std::tie(kind,x,y256,vy256,age,armed);}
+    bool operator==(const ToolProjectile& rhs) const {return fields()==rhs.fields();}
+};
 struct Run {
     uint32_t tick{};
     Mode mode=Mode::Title;
@@ -32,6 +42,7 @@ struct Run {
     Location here{}, target{}, lobby_return{};
     int camera{}, face=1, timer{}, hurt{}, swing{}, jump_frame=-1, apex=-1, ladder_delay{};
     bool grounded{}, climbing{};
+    int wet_half{}, recoil=-1, recoil_vx{}, recoil_fraction{};
     int gate_contact{}, gate_ticks{}, gate_dir{};
     uint8_t previous{};
     std::array<int,2> hp{{max_hp,max_hp}};
@@ -44,6 +55,8 @@ struct Run {
     std::array<MovingLift,2> lifts{};
     int sword_probe_age{}, sword_probe_x{}, sword_probe_y{}, sword_probe_face{};
     std::array<Bolt,8> projectiles{};
+    int subweapon{};
+    std::array<ToolProjectile,3> tools{};
     Event event=Event::None;
     std::string_view notice{};
     int notice_ticks{};
@@ -51,8 +64,8 @@ struct Run {
     void gain(unsigned id) {if(id<128)inventory[id/8]|=uint8_t(0x80>>(id%8));}
     auto fields() const {
         return std::tie(tick,mode,hero,selected,here,target,lobby_return,camera,face,timer,hurt,swing,jump_frame,apex,ladder_delay,grounded,
-            climbing,gate_contact,gate_ticks,gate_dir,previous,hp,inventory,coins,arrows,service,chant_index,boss_intro,boss_age,reward,key_y,arena,key_visible,
-            actors,terrain,lifts,sword_probe_age,sword_probe_x,sword_probe_y,sword_probe_face,projectiles,event,notice,notice_ticks);
+            climbing,wet_half,recoil,recoil_vx,recoil_fraction,gate_contact,gate_ticks,gate_dir,previous,hp,inventory,coins,arrows,service,chant_index,boss_intro,boss_age,reward,key_y,arena,key_visible,
+            actors,terrain,lifts,sword_probe_age,sword_probe_x,sword_probe_y,sword_probe_face,projectiles,subweapon,tools,event,notice,notice_ticks);
     }
 };
 
@@ -74,6 +87,7 @@ struct Save {
     std::array<uint8_t,16> inventory{};
     int coins{}, arrows{};
     bool ending{};
+    int subweapon{};
 };
 bool can_save(const Run& run);
 Save checkpoint(const Run& run);

@@ -127,3 +127,33 @@ equal(forced,[...Array(16).fill(0),...Array(32).fill(2),...Array(15).fill(0),255
 equal(m[0x2f],0,'solid-probe bypass cleared when traversal ends');
 console.log(JSON.stringify({probe:'E1/E2 forced input B6:$AECE',idle:16,left:32,trailingIdle:15,released:1}));
 for(let i=0;i<0x4000;++i)m[0x8000+i]=savedBank[i];
+
+// Projectile observations drive individual ROM routines only; they are not
+// a recording of the remake campaign. Use screen x=128 in both directions.
+function launchProbe(slot, facing) {
+    items(null);
+    m.fill(0,0x5f2,0x640);
+    m[0xb0]=128;m[0xb1]=224;m[0xb7]=0;m[0xb8]=facing;
+    m[0xba]=m[0x75]=0;m[0xc3]=slot;m[0x7d2]=0x15;m[0x7d3]=0;
+    call(0xf004);
+    const i=slot===2?3:0; // $F01D starts Mine allocation in the upper three slots.
+    const launch=[m[0x5f8+i],m[0x7d2],m[0x616+i],m[0x62b+i]];
+    equal(launch,[slot+1,0x14,facing?127:131,slot===3?200:220],'tool launch, BCD ammo and signed offset');
+    return launch;
+}
+for(const facing of [0,1]) {
+    const launch=launchProbe(3,facing);
+    const fractions=[];
+    for(let i=0;i<6;++i) {call(0xf19b);fractions.push(m[0x631]);}
+    equal(fractions,[254,250,244,236,226,214],'Balloon signed 8.8 ascent');
+    console.log(JSON.stringify({probe:'Balloon B7:$F004/$F19B',facing,launch,fractions}));
+}
+const mine=launchProbe(2,0), mineSlot=3;
+c.REG_X=mineSlot;call(0xf325);
+equal(m[0x5f2+mineSlot],0,'mine starts unarmed in contact with the player');
+m[0xb0]=mine[2]+16;
+for(let i=1;i<255;++i) {c.REG_X=mineSlot;call(0xf325);}
+equal([m[0x5f2+mineSlot],m[0x5f8+mineSlot],m[0x60a+mineSlot]],[1,3,255],'Mine arms at 16 pixels; 255 updates without explosion');
+c.REG_X=mineSlot;call(0xf325);
+equal([m[0x5f8+mineSlot],m[0x60a+mineSlot]],[7,0],'Mine fuse wraps to start the blast');
+console.log(JSON.stringify({probe:'Mine B7:$F004/$F325',mine,armDistance:16,fuse:256}));

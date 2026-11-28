@@ -148,8 +148,16 @@ if(BUILD_TESTING AND NOT galious_ios)
         add_test(NAME native_fc_stage_probes COMMAND galious_fc_play_test stage-probes "${GALIOUS_TEST_ROM}")
         add_test(NAME native_fc_two_worlds COMMAND galious_fc_play_test two-worlds "${GALIOUS_TEST_ROM}"
             "${PROJECT_SOURCE_DIR}/tests/fc_w2_return.inputs")
+        add_test(NAME native_fc_w3_mine_route COMMAND galious_fc_play_test w3-mine "${GALIOUS_TEST_ROM}"
+            "${PROJECT_SOURCE_DIR}/tests/fc_w3_mine.inputs")
         add_test(NAME native_fc_lift COMMAND galious_fc_play_test lift "${GALIOUS_TEST_ROM}")
         add_test(NAME native_fc_special_gate COMMAND galious_fc_play_test special-gate "${GALIOUS_TEST_ROM}")
+        add_test(NAME native_fc_rescue_path COMMAND galious_fc_play_test rescue-path "${GALIOUS_TEST_ROM}"
+            "${PROJECT_SOURCE_DIR}/tests/fc_rescue_staged.inputs")
+        add_test(NAME native_fc_mine COMMAND galious_fc_play_test mine "${GALIOUS_TEST_ROM}")
+        add_test(NAME native_fc_balloon COMMAND galious_fc_play_test balloon "${GALIOUS_TEST_ROM}")
+        add_test(NAME native_fc_campaign COMMAND galious_fc_play_test native-campaign "${GALIOUS_TEST_ROM}"
+            "${PROJECT_SOURCE_DIR}/tests/fc_native_campaign.inputs")
         add_test(NAME native_fc_boss_entries COMMAND galious_fc_play_test boss-entries "${GALIOUS_TEST_ROM}")
     endif()
     add_executable(galious_replay_test tests/replay.cpp src/art.cpp)

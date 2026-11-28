@@ -15,7 +15,7 @@ bool can_save(const Run& s) {
         return lift.id&&lift.at.row==s.here.at.row&&lift.at.y-lift_foot_offset==s.here.at.y&&std::abs(lift.at.x-s.here.at.x)<20;
     });
 }
-Save checkpoint(const Run& s) {return {s.here,s.hero,s.hp,s.inventory,s.coins,s.arrows,s.mode==Mode::Ending};}
+Save checkpoint(const Run& s) {return {s.here,s.hero,s.hp,s.inventory,s.coins,s.arrows,s.mode==Mode::Ending,s.subweapon};}
 bool restore(const Map& m,Run& s,const Save& data) {
     const auto [world,at]=data.location;
     const int h=static_cast<int>(data.hero);
@@ -27,6 +27,8 @@ bool restore(const Map& m,Run& s,const Save& data) {
     next.tick=s.tick;next.previous=s.previous;next.here=data.location;next.target=next.here;
     next.hero=data.hero;next.selected=data.hero;next.hp=data.hp;next.inventory=data.inventory;
     next.coins=data.coins;next.arrows=data.arrows;
+    if(data.subweapon&&(!is_subweapon(data.subweapon)||!next.has(data.subweapon)))return false;
+    next.subweapon=data.subweapon;
     const auto& z=m.regions[world];
     if(at.row>=z.height&&!(data.ending&&is_rescue(m,next)))return false;
     const auto variant=layout_variant(m,next);
@@ -42,7 +44,7 @@ void write_save(const std::filesystem::path& path,const Save& s) {
     const auto u=[](int v){return static_cast<rom::Byte>(v);};
     const auto& [x,row,y]=s.location.at;
     rom::Bytes data{u(s.location.world),u(x),u(x>>8),u(row),u(y),u(static_cast<int>(s.hero)),u(s.hp[0]),u(s.hp[1]),
-        u(s.coins),u(s.coins>>8),u(s.arrows),u(s.ending),0};
+        u(s.coins),u(s.coins>>8),u(s.arrows),u(s.ending),u(s.subweapon)};
     data.insert(data.end(),s.inventory.begin(),s.inventory.end());
     rom::write_cache(path,save_tag,data);
 }
@@ -50,8 +52,8 @@ std::optional<Save> read_save(const std::filesystem::path& path) {
     if(path.empty())return std::nullopt;
     try {
         const auto d=rom::read_cache(path,save_tag,save_size);
-        if(d[5]>1||d[11]>1||d[12]!=0)return std::nullopt;
-        Save save{{d[0],{d[1]+256*d[2],d[3],d[4]}},static_cast<Hero>(d[5]),{d[6],d[7]}, {},d[8]+256*d[9],d[10],d[11]!=0};
+        if(d[5]>1||d[11]>1||(d[12]&&!is_subweapon(d[12])))return std::nullopt;
+        Save save{{d[0],{d[1]+256*d[2],d[3],d[4]}},static_cast<Hero>(d[5]),{d[6],d[7]}, {},d[8]+256*d[9],d[10],d[11]!=0,d[12]};
         std::copy(d.begin()+13,d.end(),save.inventory.begin());
         return save;
     } catch(const std::exception&) {return std::nullopt;}

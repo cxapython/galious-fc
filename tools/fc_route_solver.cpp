@@ -8,6 +8,7 @@
 #include <functional>
 #include <iostream>
 #include <queue>
+#include <sstream>
 #include <unordered_map>
 
 using namespace galious;
@@ -117,12 +118,15 @@ struct QueueEntry {
 struct MotionKey {
     uint64_t pose{};
     std::array<int,2> lifts{};
-    bool operator==(const MotionKey& other) const {return pose==other.pose&&lifts==other.lifts;}
+    std::array<int,4> medium{};
+    bool operator==(const MotionKey& other) const {return pose==other.pose&&lifts==other.lifts&&medium==other.medium;}
 };
 struct MotionHash {
     std::size_t operator()(const MotionKey& k) const {
         std::size_t seed=std::hash<uint64_t>{}(k.pose);
-        for(auto v:k.lifts)seed^=std::hash<int>{}(v)+0x9e3779b9+(seed<<6)+(seed>>2);
+        const auto mix=[&](int v){seed^=std::hash<int>{}(v)+0x9e3779b9+(seed<<6)+(seed>>2);};
+        for(auto v:k.lifts)mix(v);
+        for(auto v:k.medium)mix(v);
         return seed;
     }
 };
@@ -136,6 +140,9 @@ MotionKey motion_key(const Map& m,const Run& s,bool facing,bool track_lifts) {
     k=(k<<1)|s.climbing;k=(k<<1)|s.grounded;
     k=(k<<7)|s.gate_ticks;k=(k<<6)|s.gate_contact;k=(k<<1)|(s.gate_dir>0);
     MotionKey result{(k<<8)|((facing&&s.face>0)<<7)|(s.previous&(Jump|Up|Down))};
+    const auto wet=m.regions[s.here.world].collision_at(layout_variant(m,s),{x,row,y-1},s.terrain)==0x23;
+    result.medium={s.wet_half+(wet?2*int(s.tick&1):0),s.recoil>=0?1+std::min(s.recoil,23):0,
+        s.recoil>=0?s.recoil_vx:0,s.recoil>=0?s.recoil_fraction:0};
     if(track_lifts)for(std::size_t i=0;i<s.lifts.size();++i) {
         const auto& p=s.lifts[i];
         if(!p.id)continue;
@@ -201,6 +208,7 @@ struct Author {
     explicit Author(const Map& m):map(m){}
     const Region& zone() const {return map.regions[run.here.world];}
     void feed(int ticks,ButtonMask input=0) {
+        if(ticks<0||tape.size()+std::size_t(ticks)>route::max_ticks)throw std::runtime_error("input tape exceeds size limit");
         while(ticks--) {tape.push_back(input);step(map,run,input);}
     }
     void label(std::string_view what) const {
@@ -395,6 +403,50 @@ struct Author {
 }
 
 namespace {
+// Read waypoint legs, but persist only the resulting input masks. A plan
+// cannot modify geometry, inventory, hero position, or other Run internals.
+void extend(Author& a,const std::filesystem::path& plan) {
+    std::ifstream in(plan);
+    if(!in)throw std::runtime_error("cannot open route plan");
+    std::string line;
+    for(unsigned lineno=1;std::getline(in,line);++lineno) {
+        std::istringstream row(line.substr(0,line.find('#')));
+        std::string action,extra;
+        if(!(row>>action))continue;
+        const auto require=[&](bool ok) {if(!ok||row>>extra)throw std::runtime_error("invalid plan command");};
+        try {
+            auto& z=a.zone();
+            if(a.run.mode==Mode::Ending)throw std::runtime_error("plan has commands after ending");
+            if(action=="hold") {
+                int ticks=0,buttons=0;
+                require(bool(row>>ticks>>buttons)&&ticks>0&&buttons>=0&&buttons<=255);
+                a.feed(ticks,static_cast<uint8_t>(buttons));
+            } else if(action=="stand"||action=="cover") {
+                Anchor at; int option=0;
+                require(bool(row>>at.x>>at.row>>at.y>>option)&&at.x>=0&&at.x<z.width*page_width&&
+                        at.row>=0&&at.row<=z.height&&at.y>=hud_height&&at.y<height&&
+                        (action=="stand"?(option>=0&&option<=16):(option==-1||option==1)));
+                if(action=="stand")a.stand_at(at,option);
+                else a.break_cover(at,option);
+            } else if(action=="door"||action=="lift"||action=="hero") {
+                int n=0,x=0,r=0;
+                require(bool(row>>n)&&(action!="lift"||bool(row>>x>>r)));
+                if(action=="door"&&n>=0&&std::size_t(n)<z.services.size())a.door(n);
+                else if(action=="lift"&&n>=1&&std::size_t(n)<=a.map.lift_records.size()&&x>=0&&x<z.width*page_width&&r>=0&&r<=z.height)a.board_lift(n,x,r);
+                else if(action=="hero"&&(n==0||n==1))a.switch_to(static_cast<Hero>(n));
+                else throw std::runtime_error("invalid plan argument");
+            } else if(action=="fight"||action=="status") {
+                require(true);
+                if(action=="fight")a.fight();
+                else a.label("plan checkpoint");
+            } else throw std::runtime_error("unknown plan command");
+            if(a.run.mode==Mode::Dead)throw std::runtime_error("hero died while extending route");
+        } catch(const std::exception& e) {
+            throw std::runtime_error("plan line "+std::to_string(lineno)+": "+e.what());
+        }
+    }
+    if(!in.eof())throw std::runtime_error("route plan read failed");
+}
 void route_w1(Author& a) {
     for(Anchor p:{Anchor{328,4,128},{414,4,80},{360,3,224},{554,4,80},{712,4,128},
                  {712,4,176},{624,5,80},{648,5,128},{648,5,176},{880,5,176}})a.stand_at(p);
@@ -459,8 +511,9 @@ void w2_to_castle(Author& a) {
 
 int main(int argc,char** argv) {
     const bool resume=argc==6&&std::string_view(argv[3])=="--resume";
-    if(argc!=3&&argc!=4&&!resume) {
-        std::cerr<<"usage: galious_fc_route_solver ROM NEW_OUTPUT_DIRECTORY [INPUT_TAPE_TO_VERIFY | --resume LEG INPUT_TAPE]\n";
+    const bool planned=argc==6&&std::string_view(argv[3])=="--extend";
+    if(argc!=3&&argc!=4&&!resume&&!planned) {
+        std::cerr<<"usage: galious_fc_route_solver ROM NEW_OUTPUT_DIRECTORY [INPUT_TAPE_TO_VERIFY | --resume LEG INPUT_TAPE | --extend INPUT_TAPE PLAN]\n";
         return 2;
     }
     try {
@@ -471,41 +524,47 @@ int main(int argc,char** argv) {
         if(!media.map||!cached.map)throw std::runtime_error("the pinned ROM must provide the native map");
         const auto& map=*media.map;
         if(argc==4) {
-            const auto r=route::verify(map,*cached.map,route::read(argv[3]),output);
+            std::ofstream witness(output/"ticks.txt");
+            const auto r=route::verify(map,*cached.map,route::read(argv[3]),output,&witness);
+            witness.close();
+            if(!witness)throw std::runtime_error("could not finalize replay witness");
             route::print_report(r);
             return route::complete(r)?0:1;
         }
         Author a(map);
         std::string_view leg="new";
-        if(resume) {
-            leg=argv[4];
-            a.tape=route::read(argv[5]);
+        if(resume||planned) {
+            if(resume)leg=argv[4];
+            a.tape=route::read(planned?argv[4]:argv[5]);
             a.run=route::verify(map,*cached.map,a.tape,output).run;
             a.label("resumed frozen inputs");
-            if(leg!="castle-to-w2"&&leg!="w2"&&leg!="w2-return"&&leg!="castle-to-w3"&&leg!="w3-door")throw std::runtime_error("unknown resume leg");
+            if(resume&&leg!="castle-to-w2"&&leg!="w2"&&leg!="w2-return"&&leg!="castle-to-w3"&&leg!="w3-door")throw std::runtime_error("unknown resume leg");
         }
         try {
-            if(leg=="new") {a.prefix(output/"checkpoint.fc1");route_w1(a);leg="castle-to-w2";}
-            if(leg=="castle-to-w2") {
-                if(a.run.here.world||!a.run.has(great_key(1)))throw std::runtime_error("W1 return required for castle-to-w2 leg");
-                castle_to_w2(a);leg="w2";
+            if(planned)extend(a,argv[5]);
+            else {
+                if(leg=="new") {a.prefix(output/"checkpoint.fc1");route_w1(a);leg="castle-to-w2";}
+                if(leg=="castle-to-w2") {
+                    if(a.run.here.world||!a.run.has(great_key(1)))throw std::runtime_error("W1 return required for castle-to-w2 leg");
+                    castle_to_w2(a);leg="w2";
+                }
+                if(leg=="w2") {
+                    if(a.run.here.world!=2||!(a.run.here.at==a.zone().start))throw std::runtime_error("W2 entry required for W2 leg");
+                    a.switch_to(Hero::Aphrodite);a.door(2);a.fight();leg="w2-return";
+                }
+                if(leg=="w2-return") {
+                    if(a.run.here.world!=2||!a.run.has(great_key(2)))throw std::runtime_error("W2 key required for W2 return");
+                    w2_to_castle(a);
+                }
+                if(a.run.mode!=Mode::Castle||a.run.here.world!=0||!a.run.has(great_key(2)))
+                    throw std::runtime_error("W2 castle return required for castle-to-w3 leg");
+                if(leg!="w3-door")castle_w3_approach(a);
+                for(int w=3;w<=5;++w) {
+                    if(a.run.here.world!=0)throw std::runtime_error("castle return not reached");
+                    a.door(w);a.door(2);a.fight();if(w!=5)a.door(0);
+                }
+                a.door(5);
             }
-            if(leg=="w2") {
-                if(a.run.here.world!=2||!(a.run.here.at==a.zone().start))throw std::runtime_error("W2 entry required for W2 leg");
-                a.switch_to(Hero::Aphrodite);a.door(2);a.fight();leg="w2-return";
-            }
-            if(leg=="w2-return") {
-                if(a.run.here.world!=2||!a.run.has(great_key(2)))throw std::runtime_error("W2 key required for W2 return");
-                w2_to_castle(a);
-            }
-            if(a.run.mode!=Mode::Castle||a.run.here.world!=0||!a.run.has(great_key(2)))
-                throw std::runtime_error("W2 castle return required for castle-to-w3 leg");
-            if(leg!="w3-door")castle_w3_approach(a);
-            for(int w=3;w<=5;++w) {
-                if(a.run.here.world!=0)throw std::runtime_error("castle return not reached");
-                a.door(w);a.door(2);a.fight();if(w!=5)a.door(0);
-            }
-            a.door(5);
         } catch(const std::exception& e) {a.label("stopped");std::cerr<<e.what()<<'\n';}
         const auto r=route::verify(map,*cached.map,a.tape,output);
         if(r.run.fields()!=a.run.fields())throw std::runtime_error("verified tape differs from authoring run");

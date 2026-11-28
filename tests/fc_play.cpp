@@ -142,6 +142,14 @@ void saves_test(Map& m) {
     Run restored;
     expect(data&&fc::restore(m,restored,*data)&&restored.here==s.here&&restored.inventory==s.inventory&&restored.coins==14,
            "wire checkpoint round trip on native page and inventory");
+    expect(data->subweapon==0,"old checkpoint selection byte stays zero by default");
+    s.gain(fc::balloon_item);s.gain(fc::mine_item);s.subweapon=fc::mine_item;
+    fc::write_save(f,fc::checkpoint(s));
+    const auto equipped=fc::read_save(f);
+    expect(equipped&&fc::restore(m,restored,*equipped)&&restored.subweapon==fc::mine_item,
+           "native checkpoint keeps selected owned tool");
+    auto corrupt=*data;corrupt.subweapon=fc::mine_item;
+    expect(!fc::restore(m,restored,corrupt),"invalid checkpoint cannot equip an unowned tool");
     auto invalid=*data;invalid.location.world=6;
     expect(!fc::restore(m,restored,invalid)&&restored.here==s.here,"invalid location cannot change running session");
     rom::write_private(f,{10,20,30});
@@ -304,6 +312,87 @@ void native_stage_probes(const std::filesystem::path& path) {
            z.collision_at(layout_variant(m,r),clearable)==0xf8,"powered sword opens the local strip without mutating decoded page");
     std::cout<<"native staged W5: pre-/post-key doors, decoded rescue entrance and four collision phases; not a rescue playthrough\n";
 }
+void native_balloon(const std::filesystem::path& path) {
+    const auto m=decode(rom::read_image(path));
+    const auto& castle=m.regions[0];
+    constexpr Anchor launch{2384,3,224}, first{2392,3,184}, second{2392,3,168};
+    Run r;
+    r.mode=Mode::Castle;r.here={0,launch};r.camera=castle.centered_camera(launch.x);
+    const auto tile=[&](Anchor a){return castle.collision_at(layout_variant(m,r),a,r.terrain);};
+    expect(castle.page_id(0,3,9)==0x0f&&(tile(first)&0x10)&&(tile(second)&0x10),"real castle $0F cover");
+    // Test prerequisites staged on real geometry; not a campaign input tape.
+    r.arrows=2;
+    ticks(m,r,1,Shoot);
+    expect(r.arrows==2&&r.tools[0].kind==ToolShot::None,"cannot fire an unowned tool");
+    r.gain(balloon_item);
+    ticks(m,r,1);
+    ticks(m,r,1,Up|Attack);
+    expect(r.arrows==1&&!r.swing&&r.tools[0]==(ToolProjectile{ToolShot::Balloon,2387,200*256,0,0}),
+        "B7:$F004/B7:$F09C consumes ammo and places balloon");
+    constexpr int fractions[]{254,250,244,236,226,214};
+    for(int i=0;i<6;++i) {
+        ticks(m,r,1,Up|Attack);
+        expect(r.arrows==1&&r.tools[0].y256==199*256+fractions[i],"original B7:$F19B fixed-point samples (held attack does not refire)");
+    }
+    ticks(m,r,254);
+    expect(!(tile(first)&0x80)&&(tile(second)&0x80),"blast opens first solid overlay without changing the next floor");
+    ticks(m,r,1,Shoot);ticks(m,r,260);
+    expect(r.arrows==0&&!(tile(second)&0x80),"second shot traverses altered collision and opens next layer");
+    std::cout<<"native castle $0F: two ammo, six original ballistic samples, two exposed collision layers\n";
+}
+void native_campaign(const std::filesystem::path& path,const std::filesystem::path& tape) {
+    Scratch tmp;
+    const auto cold=rom::import_media(tmp.dir,path),cached=rom::load_media(tmp.dir);
+    expect(cold.map&&cached.map,"complete campaign requires independently loaded native maps");
+    const auto run=route::verify(*cold.map,*cached.map,route::read(tape),tmp.dir);
+    route::print_report(run);
+    expect(route::complete(run),"native campaign must play all five fights, use the final door, and rescue from a new game");
+    expect(run.recoils&&run.mines>=10,"native campaign exercises the castle water ledge, floor Mine, and rescue Mines");
+    expect(run.run.has(0x3a),"native campaign must visit first chest");
+}
+
+void native_rescue_path(const std::filesystem::path& path,const std::filesystem::path& tape) {
+    Scratch tmp;
+    const auto cold=rom::import_media(tmp.dir,path),cached=rom::load_media(tmp.dir);
+    expect(cold.map&&cached.map,"staged rescue needs independent native maps");
+    const auto& a=*cold.map;
+    const auto& b=*cached.map;
+    Run x;
+    // Start at the decoded $FC75 arrival point, with requirements staged.
+    // This is deliberately not a test of arriving from a new game.
+    x.mode=Mode::Castle;x.here={5,{1152,a.regions[5].height,80}};x.target=x.here;x.camera=4*page_width;
+    x.hp={34,34};x.gain(1);x.gain(great_key(5));x.gain(mine_item);x.subweapon=mine_item;x.arrows=9;
+    Run y=x;
+    unsigned rescued=0;
+    for(auto op:route::read(tape)) {
+        expect(op<256,"staged rescue uses only real input masks");
+        fc::step(a,x,static_cast<uint8_t>(op));fc::step(b,y,static_cast<uint8_t>(op));
+        expect(x.fields()==y.fields(),"staged rescue diverged on the cached map");
+        if(x.mode==Mode::Ending&&x.event==Event::Chime)rescued=x.tick;
+    }
+    expect(x.tick==5373&&x.mode==Mode::Ending&&x.here.at==(Anchor{1148,a.regions[5].height,224})&&x.arrows==0&&rescued,
+           "$2C right shaft consumes nine mines before actual rescue contact and ending");
+    std::cout<<"staged native $2C: "<<x.tick<<" equal ticks, rescue contact at "<<rescued<<"; nine mines\n";
+}
+void native_mine(const std::filesystem::path& path) {
+    const auto m=decode(rom::read_image(path));
+    const auto& z=m.regions[5];
+    Run s;
+    s.mode=Mode::Castle;s.here={5,{1232,z.height,80}};s.camera=4*page_width;
+    s.gain(great_key(5));s.gain(mine_item);s.subweapon=mine_item;s.arrows=1;
+    const auto tile=[&] {return z.collision_at(layout_variant(m,s),{1240,z.height,88},s.terrain);};
+    expect(is_rescue(m,s)&&(tile()&0x10),"native $2C floor is a breakable cover");
+    ticks(m,s,1);ticks(m,s,1,Shoot);
+    expect(s.arrows==0&&s.tools[0]==(ToolProjectile{ToolShot::Mine,1235,76*256,0,0}),
+           "B7:$F084/F0F7: grounded Mine consumes one ammo and spawns just below hero");
+    ticks(m,s,255);
+    expect(s.tools[0].kind==ToolShot::Mine&&s.tools[0].age==255,"B7:$F33B fuse has not wrapped");
+    ticks(m,s,1);
+    expect(s.tools[0].kind==ToolShot::Blast&&s.tools[0].age==0,"fuse wraps after 256 updates");
+    ticks(m,s,128);
+    expect(s.tools[0].kind==ToolShot::None&&!(tile()&0x80),"blast cuts a real $2C floor cover");
+    std::cout<<"staged native $2C: Mine fuse, blast and floor collision\n";
+}
 void native_two_worlds(const std::filesystem::path& path,const std::filesystem::path& tape) {
     Scratch tmp;
     const auto a=rom::import_media(tmp.dir,path);
@@ -316,6 +405,22 @@ void native_two_worlds(const std::filesystem::path& path,const std::filesystem::
     expect(r.run.has(1)&&r.changes>=3&&r.retries==1&&r.saves==1&&r.loads==1&&r.deaths==1&&r.blocked&&r.terrain_hits,
            "sword purchase, overlays, wall, hero swaps, death and disk continue all replay");
     expect(!route::complete(r),"two-world tape must never satisfy the five-world gate");
+    route::print_report(r);
+}
+void native_w3_mine(const std::filesystem::path& path,const std::filesystem::path& tape) {
+    Scratch tmp;
+    const auto a=rom::import_media(tmp.dir,path);
+    const auto b=rom::load_media(tmp.dir);
+    expect(a.map&&b.map,"native replay needs independent maps");
+    const auto r=route::verify(*a.map,*b.map,route::read(tape),tmp.dir);
+    expect(r.run.tick==64148&&r.run.mode==Mode::Castle&&r.run.here==(Location{3,{1150,8,128}}),
+           "prefix reaches native W3 Mine and returns to the entry strip");
+    expect(r.returned[1]&&r.returned[2]&&r.entered[3]==60024&&r.gained[1]&&r.gained[2]&&r.retries==1,
+           "both prior worlds and the freeze-to-W3 route replay from new game");
+    expect(r.balloons==4&&r.mines==0&&r.mine_pickup_tick==63439&&r.ammo_purchases==1&&
+           r.run.has(balloon_item)&&r.run.has(mine_item)&&r.run.subweapon==mine_item&&r.run.arrows==26,
+           "buy ammo and Balloon, open the real W3 route, collect the Mine chest");
+    expect(!route::complete(r),"W3 Mine prefix is not a completed campaign");
     route::print_report(r);
 }
 void native_lift(const std::filesystem::path& path) {
@@ -434,6 +539,9 @@ void native_boss_entries(const std::filesystem::path& path) {
 }
 int main(int argc,char** argv) {
     try {
+        if(argc==4&&std::string_view(argv[1])=="native-campaign") {native_campaign(argv[2],argv[3]);return 0;}
+        if(argc==4&&std::string_view(argv[1])=="rescue-path") {native_rescue_path(argv[2],argv[3]);return 0;}
+        if(argc==4&&std::string_view(argv[1])=="w3-mine") {native_w3_mine(argv[2],argv[3]);return 0;}
         if(argc==4&&std::string_view(argv[1])=="two-worlds") {native_two_worlds(argv[2],argv[3]);return 0;}
         if(argc==3) {
             const std::string_view name=argv[1];
@@ -442,6 +550,8 @@ int main(int argc,char** argv) {
             if(name=="stage-probes") {native_stage_probes(argv[2]);return 0;}
             if(name=="lift") {native_lift(argv[2]);return 0;}
             if(name=="special-gate") {native_special_gate(argv[2]);return 0;}
+            if(name=="mine") {native_mine(argv[2]);return 0;}
+            if(name=="balloon") {native_balloon(argv[2]);return 0;}
             if(name=="boss-entries") {native_boss_entries(argv[2]);return 0;}
         }
         expect(argc==2,"usage: galious_fc_play_test [ladder|doors|actors|arena|save|cache|opening ROM]");

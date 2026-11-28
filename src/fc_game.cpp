@@ -34,12 +34,13 @@ bool stand(const Map& m,const Run& s) {
     if(s.here.at.y>=240&&exists(m,s,{s.here.at.x,s.here.at.row+1,hud_height}))return false;
     return bit7(probe(m,s,-6,0)|probe(m,s,6,0));
 }
-void clear_terrain(Run& s) {s.terrain.clear();s.sword_probe_age=0;}
+void clear_terrain(Run& s) {s.terrain.clear();s.sword_probe_age=0;s.tools={};}
 void local_reset(Run& s) {
     clear_terrain(s);
     s.lifts={};s.actors.clear();s.projectiles={};s.hurt=0;s.swing=0;s.service=-1;
     s.grounded=false;s.climbing=false;s.ladder_delay=0;s.jump_frame=-1;s.apex=-1;
     s.gate_contact=0;s.gate_ticks=0;s.gate_dir=0;
+    s.wet_half=0;s.recoil=-1;s.recoil_vx=s.recoil_fraction=0;
 }
 void arrive(const Map& m,Run& s) {
     s.here=s.target;
@@ -150,7 +151,19 @@ void move(const Map& m,Run& s,uint8_t buttons,uint8_t pressed) {
             pressed=0;
         }
     }
-    const int dx=!!(buttons&Right)-!!(buttons&Left), dy=!!(buttons&Down)-!!(buttons&Up);
+    int dx=!!(buttons&Right)-!!(buttons&Left);
+    const int dy=!!(buttons&Down)-!!(buttons&Up);
+    const bool water=probe(m,s,0,-1)==0x23;
+    if(s.recoil>=0) {
+        // B5:$8522–8538 sets the initial push; then $820F adds air steering.
+        if(s.recoil) s.recoil_vx=std::clamp(s.recoil_vx+32*dx,-256,256);
+        const int total=s.recoil_fraction+s.recoil_vx;
+        dx=total>=0?total/256:-((-total+255)/256);
+        s.recoil_fraction=total-256*dx;
+    } else if(water&&dx) {
+        s.wet_half^=1;
+        if(s.wet_half) {s.face=dx;dx=0;}
+    }
     if(!dx||s.climbing)s.gate_contact=0;
     if(s.climbing) {
         const bool in_ladder=(probe(m,s,-2,-2)|probe(m,s,2,-2))==8;
@@ -171,23 +184,41 @@ void move(const Map& m,Run& s,uint8_t buttons,uint8_t pressed) {
             return;
         }
     }
-    if(dx)walk(m,s,dx);
-    if((pressed&Jump)&&stand(m,s)&&!bit7(airborne_probe(m,s,0,-21))) {s.jump_frame=0;s.apex=-1;s.event=Event::Jumped;}
+    for(int i=0;i<std::abs(dx);++i)walk(m,s,dx<0?-1:1);
+    if(s.recoil<0&&(pressed&Jump)&&stand(m,s)&&!bit7(airborne_probe(m,s,0,-21))) {s.jump_frame=0;s.apex=-1;s.event=Event::Jumped;}
     int fall=stand(m,s)?0:2;
-    if(s.jump_frame>=0) {
+    if(s.recoil>=0) {
+        const int frame=s.recoil++;
+        fall=!frame?0:frame<=6?-4:frame<=22?apex_deltas[frame-7]:2;
+        if(frame>22&&stand(m,s)){s.recoil=-1;fall=0;}
+    } else if(s.jump_frame>=0) {
         const bool pop=s.hero==Hero::Popolon;
         const int count=pop?16:12, frame=s.jump_frame++;
         if(!frame)fall=0;
-        else if(s.apex<0&&frame<=count&&(!pop||(buttons&Jump)))fall=-4;
+        else if(s.apex<0&&frame<=count&&(!pop||(buttons&Jump))) {
+            // B5:$8448–8467: $C8 bit 6 halves the rise; $1A parity
+            // halves the rate at which the ascent counter is decremented.
+            fall=water?-2:-4;
+            if(water&&!(s.tick&1))--s.jump_frame;
+        }
         else {
             if(s.apex<0)s.apex=frame+(frame<=count);
             const int phase=frame-s.apex;
             fall=phase<0?0:phase<int(std::size(apex_deltas))?apex_deltas[phase]:5;
         }
     }
+    if(water&&s.apex>=0)fall/=2;
     for(int i=0;i<std::abs(fall);++i) {
         if(fall<0) {
-            if(bit7(airborne_probe(m,s,-6,-21)|airborne_probe(m,s,6,-21))) {s.jump_frame=-1;break;}
+            if(bit7(airborne_probe(m,s,-6,-21)|airborne_probe(m,s,6,-21))) {
+                // B5:$85F2–85FB clips Y without resetting the jump clock.
+                // Keep that clock when moving across an unsupported gap
+                // under a low roof. Retain the port's short bounce above
+                // solid terrain at the next 16 px collision boundary.
+                const int support=(16-s.here.at.y%16)%16;
+                if(!dx||bit7(probe(m,s,-6,support)|probe(m,s,6,support)))s.jump_frame=-1;
+                break;
+            }
             --s.here.at.y;
         } else {
             if(s.here.at.y>=239) {
@@ -200,10 +231,13 @@ void move(const Map& m,Run& s,uint8_t buttons,uint8_t pressed) {
         }
     }
     s.grounded=stand(m,s)&&(s.jump_frame<0||fall>0);
-    if(s.grounded)s.jump_frame=-1;
+    if(s.grounded) {
+        s.jump_frame=-1;
+        if(s.recoil>6)s.recoil=-1;
+    }
     const auto floor=probe(m,s,0,-1);
     // Hazard/contact classes remain distinct from bit 7 (solid).
-    if(floor==0x23||floor==0x24)damage(s,1);
+    if(floor==0x24)damage(s,1);
     if(!s.arena&&!is_rescue(m,s))s.camera=zone(m,s).centered_camera(s.here.at.x);
     // Offscreen columns are rebuilt as they stream in. Never apply a strip's
     // edits to another row, nor to another sector that occupies the same slot.
@@ -216,6 +250,8 @@ void move(const Map& m,Run& s,uint8_t buttons,uint8_t pressed) {
 bool near(const Run& s,int x,int y,int dx,int dy) {
     return std::abs(s.here.at.x-x)<=dx&&std::abs(s.here.at.y-y)<=dy;
 }
+bool placed_pickup(const Object& o) {return o.id>=5&&o.id<=10;}
+bool picked_up(const Run& s,const Object& o) {return o.arg>=0x40&&s.has(o.arg);}
 bool blade(const Run& s,int x,int y,int padding=0) {
     const int d=(x-s.here.at.x)*s.face;
     return s.swing>attack_ticks-active_ticks&&d>=-padding&&d<=20+padding&&std::abs(s.here.at.y-y)<=14+padding;
@@ -225,6 +261,7 @@ void get_item(Run& s,int id) {
     const bool great=id>=int(great_key(0))&&id<=int(great_key(5));
     const auto old_capacity=vitality_capacity(s.inventory);
     s.gain(id);s.event=Event::Pickup;
+    if(is_subweapon(id))s.subweapon=id;
     // B7:$E563–E595 raises both caps by 8, refilling only live heroes.
     const auto capacity=vitality_capacity(s.inventory);
     if(great&&capacity>old_capacity)for(auto& vitality:s.hp)if(vitality)vitality=capacity;
@@ -235,6 +272,7 @@ void sync_actors(const Map& m,Run& s) {
     const auto in_range=[&](const Object& o) {
         if(o.at.row!=s.here.at.row||o.at.x<s.camera-enemy_margin||o.at.x>=s.camera+width+enemy_margin)return false;
         if(o.id==2||o.id==3)return !s.has(o.arg);
+        if(placed_pickup(o))return !picked_up(s,o);
         if(is_boss(s.here.world,o.id))return s.arena&&!s.boss_intro&&!s.has(great_key(s.here.world));
         return true;
     };
@@ -301,10 +339,67 @@ void update_sword_probe(const Map& m,Run& s) {
         if(!hit||age==(s.has(0x02)?16:1)*8)s.sword_probe_age=0;
     }
 }
+void blast(ToolProjectile& t) {t.kind=ToolShot::Blast;t.age=0;t.vy256=0;t.armed=false;}
+void update_tools(const Map& m,Run& s,bool fire) {
+    const auto& z=zone(m,s);
+    const auto at=s.here.at;
+    const auto variant=layout_variant(m,s);
+    for(auto& t:s.tools) {
+        switch(t.kind) {
+        case ToolShot::None: break;
+        case ToolShot::Balloon: {
+            // B7:$F09C–F0B5/$F19B: y = foot - 24, velocity starts
+            // at zero and the signed 8.8 acceleration is $FFFE in the
+            // two RAM bytes (integer $FF, fraction $FE).
+            t.vy256-=2;
+            t.y256+=t.vy256;
+            const int y=t.y256>>8;
+            if(y<hud_height||t.x<s.camera+4||t.x>=s.camera+248)t={};
+            else {
+                const auto collision=z.collision_at(variant,{t.x,at.row,y},s.terrain);
+                if(collision&0x10)blast(t);
+                else if(collision&0x80)t={};
+            }
+            break;
+        }
+        case ToolShot::Mine:
+            // B7:$F325: armed only once the player leaves the 16 px radius.
+            if(std::abs(t.x-at.x)>=16)t.armed=true;
+            if(++t.age>=256)blast(t);
+            break;
+        case ToolShot::Blast: {
+            // B7:$F350–F3A4: age $80 terminates the blast; every eighth
+            // tick one of four signed relative collision probes advances it.
+            if(++t.age==128) {t={};break;}
+            if(t.age%8==0) {
+                constexpr int dx[]{-8,-8,8,8},dy[]{-10,10,-10,10};
+                const int i=(t.age/8)&3;
+                const int y=(t.y256>>8)+dy[i];
+                if(y>=hud_height&&y<height&&abrade(m,s,{t.x+dx[i],at.row,y}))s.event=Event::Hit;
+            }
+            break;
+        }
+        }
+    }
+    if(!fire||!s.arrows)return;
+    const int item=s.subweapon?s.subweapon:s.has(balloon_item)?balloon_item:mine_item;
+    if(!is_subweapon(item)||!s.has(item)||(item==mine_item&&(!s.grounded||s.climbing)))return;
+    // B7:$F004–F012: two slots for Popolon; Earring $0F or
+    // Aphrodite selects the three-slot count.
+    const auto end=s.tools.begin()+(s.hero==Hero::Popolon&&!s.has(0x0f)?2:3);
+    const auto it=std::find_if(s.tools.begin(),end,[](const auto& t){return t.kind==ToolShot::None;});
+    if(it==end)return;
+    const int y=at.y-(item==balloon_item?24:4);
+    if(y<hud_height)return;
+    *it={item==balloon_item?ToolShot::Balloon:ToolShot::Mine,at.x+(s.face>0?3:-1),y*256,0,0};
+    --s.arrows;
+    s.event=Event::ArrowShot;
+}
 void act(const Map& m,Run& s,uint8_t pressed) {
     if(s.swing)--s.swing;
     if(s.hurt)--s.hurt;
-    if((pressed&Attack)&&!s.swing) {
+    const bool subweapon=(pressed&Shoot)||((pressed&Attack)&&(s.previous&Up));
+    if((pressed&Attack)&&!subweapon&&!s.swing) {
         for(auto& a:s.actors)a.struck=false;
         s.swing=attack_ticks;s.event=Event::Sword;
         if(!s.sword_probe_age&&(s.has(0x01)||s.has(0x02))) {
@@ -313,6 +408,7 @@ void act(const Map& m,Run& s,uint8_t pressed) {
         }
     }
     update_sword_probe(m,s);
+    update_tools(m,s,subweapon);
     if(s.reward&&!--s.reward) {s.key_visible=true;s.key_y=64;s.event=Event::Chime;}
     if(s.boss_intro&&!--s.boss_intro)s.event=Event::BossAwake;
     sync_actors(m,s);
@@ -324,19 +420,51 @@ void act(const Map& m,Run& s,uint8_t pressed) {
             else if(blade(s,a.x,a.y)) {a.open=true;s.event=Event::Hit;}
             continue;
         }
+        if(placed_pickup(o)) {
+            if(a.hp&&!picked_up(s,o)&&near(s,a.x,a.y,12,14)) {
+                // B7:$E8E4/$EA6A/$C36C: set the object flag and add a
+                // BCD quantity from $C3BA..BC (arrows) or $C3BD..BF (coins).
+                constexpr int quantities[]{5,10,50,1,10,50};
+                if(o.arg>=0x40)s.gain(o.arg);
+                auto& count=o.id<=7?s.arrows:s.coins;
+                count=std::min(o.id<=7?255:999,count+quantities[o.id-5]);
+                a.hp=0;s.event=Event::Pickup;
+            }
+            continue;
+        }
         if(o.id<0x10||(s.arena&&s.boss_intro))continue;
         const bool boss=is_boss(s.here.world,o.id);
         if(!a.hp)continue;
         if(a.stun)--a.stun;
         ++a.age;
         if(boss)boss_move(s,a,o);
-        else if(a.age%2==0) {
+        else if(o.id==0x17) {
+            // Walking phase, B5:$98BB/$98D3–98FF: quarter-pixel pace;
+            // turn at a solid head sample or a missing front foothold.
+            if(a.age%4==0) {
+                const auto tile=[&](int dy){return z.collision_at(layout_variant(m,s),{a.x+8*a.direction,o.at.row,a.y+dy},s.terrain);};
+                if((tile(-8)&0x40)||!(tile(8)&0x40))a.direction=-a.direction;
+                else a.x+=a.direction;
+            }
+        } else if(a.age%2==0) {
             const auto front=z.collision_at(layout_variant(m,s),{a.x+5*a.direction,o.at.row,a.y-6},s.terrain);
             if(bit7(front)||std::abs(a.x+a.direction-o.at.x)>32)a.direction=-a.direction;
             else a.x+=a.direction;
         }
-        if(!a.stun&&!a.struck&&blade(s,a.x,a.y,boss?12:2)) {
-            a.struck=true;a.stun=10;
+        const bool sword_hit=!a.struck&&blade(s,a.x,a.y,boss?12:2);
+        bool tool_hit=false;
+        if(!a.stun)for(auto& t:s.tools) {
+            const bool impact=t.kind==ToolShot::Balloon||(t.kind==ToolShot::Mine&&t.armed);
+            const bool explosion=t.kind==ToolShot::Blast;
+            if((impact||explosion)&&std::abs(t.x-a.x)<(explosion?18:10)&&std::abs((t.y256>>8)-a.y+10)<(explosion?18:12)) {
+                tool_hit=true;
+                if(impact)blast(t);
+                break;
+            }
+        }
+        if(!a.stun&&(sword_hit||tool_hit)) {
+            if(sword_hit)a.struck=true;
+            a.stun=10;
             a.hp=std::max(0,a.hp-(boss?8:1));s.event=Event::Hit;
             if(!a.hp) {
                 if(boss) {s.reward=boss_reward_ticks;s.projectiles={};s.event=Event::Defeat;}
@@ -345,7 +473,17 @@ void act(const Map& m,Run& s,uint8_t pressed) {
         }
         // Raw operands can exceed this port's eight-segment HP scale. Apply
         // them on the native scale before rounding to a visible HUD segment.
-        if(a.hp&&near(s,a.x,a.y,boss?15:10,boss?18:12))damage(s,(std::max(0,-o.contact_operand)+3)/4);
+        const bool skeleton=o.id==0x17;
+        if(a.hp&&near(s,a.x,a.y,skeleton?16:boss?15:10,skeleton?22:boss?18:12)) {
+            const bool knocked=skeleton&&!s.grounded&&!s.climbing&&!s.hurt&&o.contact_operand<0;
+            damage(s,(std::max(0,-o.contact_operand)+3)/4);
+            if(knocked&&s.mode==Mode::Castle) {
+                // B7:$E874–E88D -> B5:$850F–855A. Re-enter the rising
+                // phase even if the normal jump is already at its apex.
+                s.recoil=0;s.recoil_vx=s.here.at.x>=a.x?256:-256;s.recoil_fraction=0;
+                s.jump_frame=s.apex=-1;
+            }
+        }
         if(s.mode==Mode::Dead)return;
     }
     if(s.mode==Mode::Dead)return;
@@ -418,11 +556,16 @@ void service(Run& s,const Service& d,uint8_t pressed) {
     switch(d.parameters[0]) {
         case 7: {
             const auto id=d.parameters[3];
-            if(s.has(id))announce(s,"ALREADY OWNED");
+            if(s.has(id)&&id!=arrow_bundle)announce(s,"ALREADY OWNED");
             else {
                 const int price=d.prices[static_cast<unsigned>(s.hero)];
                 if(s.coins<price)announce(s,"NEED MORE COINS");
-                else {s.coins-=price;get_item(s,id);}
+                else {
+                    s.coins-=price;
+                    // B7:$F9C0–FA08: $21 sells 30 shots, not ownership.
+                    if(id==arrow_bundle) {s.arrows=std::min(255,s.arrows+30);s.event=Event::Pickup;}
+                    else get_item(s,id);
+                }
             }
             break;
         }
@@ -498,6 +641,8 @@ void step(const Map& m,Run& s,uint8_t buttons) {
             if(pressed&Left)s.selected=Hero::Popolon;
             if(pressed&Right)s.selected=Hero::Aphrodite;
             if(pressed&Attack)s.selected=s.hero;
+            if((pressed&(Up|Down|Shoot))&&s.has(balloon_item)&&s.has(mine_item))
+                s.subweapon=s.subweapon==mine_item?balloon_item:mine_item;
             if(pressed&(Start|Jump|Attack)) {s.timer=switch_ticks;s.mode=Mode::SelectClosing;}
             return;
         case Mode::SelectClosing:

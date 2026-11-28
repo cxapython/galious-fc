@@ -90,3 +90,35 @@ build/galious_fc_route_solver "$ROM" /tmp/galious-resume-w3 --resume castle-to-w
 ```
 
 本轮两次 CTest **23/23**，含 `native_fc_two_worlds`、`native_fc_lift` 与 `native_fc_special_gate`。Cocoa 1×、Retina 4×、全屏 8× RGB 逐像素比对通过；外部解码/背景复核三帧各 49,152 个索引一致。日志：`/tmp/galious-stage4-w3-verify{,-b}.log`、`/tmp/galious-stage4-w3doorc-output/prefix.inputs`、`/tmp/galious-stage4-final-ctest-{a,b}.log`、`/tmp/galious-stage4-final-original.jsonl`、`/tmp/galious-stage4-final-map.jsonl`、`/tmp/galious-stage4-final-boss{3,5}.log`、`/tmp/galious-stage4-final-boss4-staged.log`；像素证据在 `/tmp/galious-stage4-pixels/`。原路径 ROM 前后 SHA-256 不变。原生新导入生成 `GFMEDIA4`；保留之前缓存读取、iOS 本机内置构建方式和常规包资源隔离。
+
+## 第五阶段 · 新档到结局（2026-11-28）
+
+**0.5.0 的原生通关门槛通过。** `tests/fc_native_campaign.inputs` 只有按键、写档和从标题读档指令。展开后与第四阶段的冻结带前 **33,128 tick + 2 个存读档操作**完全相同。后段由解码的门、梯和碰撞象限给出航点，用相位搜索接两部升降台；水池边只局部求受击跳跃的时机。阶段探针可用于寻找路线，但没有把预置坐标、库存或 HP 拼入输入带。
+
+| 世界 | 入场 tick | 击败 Boss | 碰触 Great Key | 返城 |
+|---|---:|---:|---:|---:|
+| W1 | 1,816 | 15,346 | 15,692 | 19,166 |
+| W2 | 23,963 | 26,767 | 27,113 | 53,275（折返购物后最后一次） |
+| W3 | 60,024 | 64,142 | 64,465 | 66,945 |
+| W4 | 72,852 | 74,966 | 75,312 | 75,584 |
+| W5 | 82,188 | 83,629 | 83,895 | — |
+
+- W3：实际赚币购入 Balloon 和 30 发，四发 Balloon 参与打开城堡 `$0F` 的覆盖层；战后从原生宝箱取得 Mine（tick 66,218）。W4 战后返城，使用 3、4 号升降台，并在 `$23` 水池借骷髅接触反冲登台；用剑和 Mine 打开第 6 行的落口，经城堡 `$28` 进入 W5。
+- W5：从原生 `$12` 下层进门厅并召唤 Galious；胜后实际通过 slot 5 门，tick **84,056** 抵达 `$2C`。从门后锚点用剑和九发 Mine 打开覆盖层，tick **89,306** 接触救援对象触发结局；继续跑到 **89,429** tick，总共 **89,431** 个操作。
+- 全程 6 次角色切换，1 次落败、写档、读档和重试，820 个按方向但位置不动的 tick（包括顶墙/门，不是 820 次独立碰撞），461 次记录到的覆盖层命中。覆盖路线实际使用的剑、两件副武器、弹药购买与 Great Key 体力/开门效果；不等于所有原版可选道具、Boss 行为和骨架物种 AI 已逐帧还原。
+
+```sh
+cmake -S . -B build -DGALIOUS_TEST_ROM="$ROM"
+make -C build -j8
+ctest --test-dir build --output-on-failure
+witness=$(mktemp -d)
+for side in a b; do
+  build/galious_fc_route_solver "$ROM" "$witness/$side" tests/fc_native_campaign.inputs
+done
+cmp "$witness/a/ticks.txt" "$witness/b/ticks.txt"
+cmp "$witness/a/replay-a.fc1" "$witness/b/replay-a.fc1"
+```
+
+新增 `native_fc_campaign`，不同于旧地图的 `complete_campaign_replay`。每次运行从两个独立状态开始，直接逐 tick 对照冷导入与缓存加载的全部运行字段和磁盘存档字节；两个独立进程再逐行对照状态指纹。两份见证的 SHA-256 均为 `27607f2ce22641523cd7b16b40b5107932de5e70413c687dfd5cc8763df6a037`，存档均为 `5ceb1a93b16930356d1ac9735d8f8878d0cd8f0fdcf4f0ca35a006f18535c2f0`。带子 SHA-256 `f82f7fed201163ac0dcc3e8f6b91d950782ae46f6717e97658e951ba5a8527ff`。
+
+CTest **28/28**；Cocoa 1× / Retina 4× / 全屏 8× 整数缩放和黑边读回 RGB 完全相等。本机证据：`/tmp/galious-stage5/campaign-{a,b,ctest}.log`、`verified-{a,b}/ticks.txt`、`campaign-pixel-{1x,retina}.log`、`final-pixels/`。这些证据与本机原版素材、ROM 不入库。
